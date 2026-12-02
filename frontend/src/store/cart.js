@@ -233,6 +233,55 @@ export const useCartStore = defineStore('cart', () => {
         return isNaN(distributed) ? 0 : distributed;
     }
 
+    function normalizeBundleItems(bundleItems, totalPrice) {
+        const mapped = bundleItems.map(item => ({
+            id: item.id,
+            product_id: item.product_id || item.id,
+            name: item.product?.name || item.name,
+            brand: item.product?.brand || item.product?.brandRelation?.name || item.brand || null,
+            product: item.product || null,
+            ram: item.ram || null,
+            storage: item.storage || null,
+            condition: item.condition || null,
+            imei: item.imei || null,
+            price: Number(item.bundle_price ?? item.selling_price ?? item.price ?? 0),
+            cost_price: item.cost_price || 0,
+            quantity: Number(item.quantity || 1),
+            is_non_hp: !item.imei
+        }));
+
+        const targetTotal = Math.round(Number(totalPrice || 0));
+        const rawTotal = mapped.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+
+        if (mapped.length > 0 && targetTotal > 0 && Math.abs(rawTotal - targetTotal) > 0.01) {
+            if (rawTotal > 0) {
+                mapped.forEach(item => {
+                    item.price = Math.round(item.price * (targetTotal / rawTotal));
+                });
+            } else {
+                const totalQty = mapped.reduce((sum, item) => sum + item.quantity, 0);
+                const evenUnit = Math.floor(targetTotal / Math.max(1, totalQty));
+                mapped.forEach(item => {
+                    item.price = evenUnit;
+                });
+            }
+
+            // Absorb any integer rounding delta cleanly so sum(price * quantity) === targetTotal
+            const currentSum = mapped.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+            const remainder = targetTotal - currentSum;
+            if (remainder !== 0) {
+                const unitItem = mapped.find(item => item.quantity === 1) || mapped[mapped.length - 1];
+                if (unitItem.quantity === 1) {
+                    unitItem.price = Math.max(0, unitItem.price + remainder);
+                } else {
+                    unitItem.price = Math.max(0, unitItem.price + Math.round(remainder / unitItem.quantity));
+                }
+            }
+        }
+
+        return mapped;
+    }
+
     function addBundle(bundleItems, totalPrice, description) {
         const bundleId = 'bundle-' + Date.now();
         items.value.push({
@@ -242,21 +291,7 @@ export const useCartStore = defineStore('cart', () => {
             discount: 0,
             quantity: 1,
             is_bundle: true,
-            bundle_items: bundleItems.map(item => ({
-                id: item.id,
-                product_id: item.product_id || item.id,
-                name: item.product?.name || item.name,
-                brand: item.product?.brand || item.product?.brandRelation?.name || item.brand || null,
-                product: item.product || null,
-                ram: item.ram || null,
-                storage: item.storage || null,
-                condition: item.condition || null,
-                imei: item.imei || null,
-                price: item.bundle_price || item.selling_price || item.price,
-                cost_price: item.cost_price || 0,
-                quantity: item.quantity || 1,
-                is_non_hp: !item.imei
-            }))
+            bundle_items: normalizeBundleItems(bundleItems, totalPrice)
         });
     }
 
@@ -267,21 +302,7 @@ export const useCartStore = defineStore('cart', () => {
                 ...items.value[index],
                 name: description,
                 price: totalPrice,
-                bundle_items: bundleItems.map(item => ({
-                    id: item.id,
-                    product_id: item.product_id || item.id,
-                    name: item.product?.name || item.name,
-                    brand: item.product?.brand || item.product?.brandRelation?.name || item.brand || null,
-                    product: item.product || null,
-                    ram: item.ram || null,
-                    storage: item.storage || null,
-                    condition: item.condition || null,
-                    imei: item.imei || null,
-                    price: item.bundle_price || item.selling_price || item.price,
-                    cost_price: item.cost_price || 0,
-                    quantity: item.quantity || 1,
-                    is_non_hp: !item.imei
-                }))
+                bundle_items: normalizeBundleItems(bundleItems, totalPrice)
             };
         }
     }

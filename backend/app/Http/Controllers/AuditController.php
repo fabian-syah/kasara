@@ -2324,6 +2324,14 @@ class AuditController extends Controller
                 }
 
                 $trxProportion = 1.0;
+                $bundlePriceProportion = 1.0;
+                $bundleOriginalProportion = 1.0;
+                $hasTargetedBundleAdjustment = false;
+                $isBundleNote = static function (?string $note): bool {
+                    $n = strtolower((string) ($note ?? ''));
+                    return str_contains($n, 'paket') || str_contains($n, 'bundle');
+                };
+
                 $isStandardSale = !in_array($catLower, ['refund', 'angkat_barang', 'cancel_penjualan', 'tukar_unit', 'tukar_tambah']);
                 if ($isStandardSale) {
                     $priceTarget = in_array($catLower, ['dp', 'pelunasan_dp'])
@@ -2342,15 +2350,40 @@ class AuditController extends Controller
                     $targetOmset = ($spTotal > 0) ? min($spTotal, $priceTarget) : $priceTarget;
 
                     $sumItemsRaw = 0;
+                    $sumBundleRaw = 0;
+                    $sumNonBundleRaw = 0;
                     foreach ($trx->items as $i) {
-                        $sumItemsRaw += max(0, (float) ($i->pivot?->selling_price ?? $i->selling_price ?? 0) - (float) ($i->pivot?->item_discount ?? 0));
+                        $lineTotal = max(0, (float) ($i->pivot?->selling_price ?? $i->selling_price ?? 0) - (float) ($i->pivot?->item_discount ?? 0));
+                        $sumItemsRaw += $lineTotal;
+                        if ($trx->is_bundle && $isBundleNote($i->pivot?->notes)) {
+                            $sumBundleRaw += $lineTotal;
+                        } else {
+                            $sumNonBundleRaw += $lineTotal;
+                        }
                     }
                     foreach ($trx->nonHpDetails as $i) {
-                        $sumItemsRaw += max(0, (float) ($i->selling_price ?? 0) - (float) ($i->item_discount ?? 0)) * max(1, (int) $i->quantity);
+                        $lineTotal = max(0, (float) ($i->selling_price ?? 0) - (float) ($i->item_discount ?? 0)) * max(1, (int) $i->quantity);
+                        $sumItemsRaw += $lineTotal;
+                        if ($trx->is_bundle && $isBundleNote($i->notes)) {
+                            $sumBundleRaw += $lineTotal;
+                        } else {
+                            $sumNonBundleRaw += $lineTotal;
+                        }
                     }
 
                     if ($sumItemsRaw > 0 && $targetOmset > 0 && abs($sumItemsRaw - $targetOmset) > 0.01) {
-                        $trxProportion = $targetOmset / $sumItemsRaw;
+                        $globalDisc = max(0, (float) ($trx->global_discount_value ?? 0));
+                        $bundleNetTarget = $targetOmset - $sumNonBundleRaw;
+                        $bundleOrigTarget = ($targetOmset + $globalDisc) - $sumNonBundleRaw;
+
+                        if ($trx->is_bundle && $sumBundleRaw > 0 && $bundleNetTarget > 0) {
+                            // Keep non-bundle unit prices exact; absorb bundle promo price / discount on bundle items
+                            $hasTargetedBundleAdjustment = true;
+                            $bundlePriceProportion = $bundleNetTarget / $sumBundleRaw;
+                            $bundleOriginalProportion = ($bundleOrigTarget > 0) ? ($bundleOrigTarget / $sumBundleRaw) : $bundlePriceProportion;
+                        } else {
+                            $trxProportion = $targetOmset / $sumItemsRaw;
+                        }
                     }
                 }
 
@@ -2358,10 +2391,20 @@ class AuditController extends Controller
                     $dId = $item->distributor_id ?? $item->pivot?->distributor_id;
                     $dist = $dId ? $distributors->get($dId) : null;
                     $dName = $dist ? ($dist->name ?? 'KOSONG') : ($item->supplier_name ?? 'KOSONG');
-                    $basePrice = ($item->pivot?->selling_price ?? $item->selling_price ?? 0) - ($item->pivot?->item_discount ?? 0);
+                    $rawUnitSelling = (float) ($item->pivot?->selling_price ?? $item->selling_price ?? 0);
+                    $rawItemDiscount = (float) ($item->pivot?->item_discount ?? 0);
+                    $basePrice = $rawUnitSelling - $rawItemDiscount;
+                    $origUnitPrice = $rawUnitSelling;
 
                     if ($isStandardSale) {
-                        $basePrice *= $trxProportion;
+                        if ($hasTargetedBundleAdjustment) {
+                            if ($isBundleNote($item->pivot?->notes)) {
+                                $basePrice = round($basePrice * $bundlePriceProportion);
+                                $origUnitPrice = round($origUnitPrice * $bundleOriginalProportion);
+                            }
+                        } else {
+                            $basePrice *= $trxProportion;
+                        }
                     }
 
                     if ($basePrice <= 0 && in_array(strtolower($trx->category), ['angkat_barang', 'refund', 'tukar_unit', 'tukar_tambah', 'downgrade'])) {
@@ -2381,8 +2424,8 @@ class AuditController extends Controller
                         'name' => $pName,
                         'qty' => 1,
                         'price' => $basePrice,
-                        'original_price' => (float) ($item->pivot?->selling_price ?? $item->selling_price ?? 0),
-                        'item_discount' => (float) ($item->pivot?->item_discount ?? 0),
+                        'original_price' => $origUnitPrice,
+                        'item_discount' => $rawItemDiscount,
                         'brand' => $item->product?->brand ?? '-',
                         'type' => 'HP',
                         'is_hp' => true,
@@ -2397,9 +2440,19 @@ class AuditController extends Controller
                 }
                 foreach ($trx->nonHpDetails as $item) {
                     $qty = $item->quantity;
-                    $price = ($item->selling_price ?? 0) - ($item->item_discount ?? 0);
+                    $rawUnitSelling = (float) ($item->selling_price ?? 0);
+                    $rawItemDiscount = (float) ($item->item_discount ?? 0);
+                    $price = $rawUnitSelling - $rawItemDiscount;
+                    $origUnitPrice = $rawUnitSelling;
                     if ($isStandardSale) {
-                        $price *= $trxProportion;
+                        if ($hasTargetedBundleAdjustment) {
+                            if ($isBundleNote($item->notes)) {
+                                $price = round($price * $bundlePriceProportion);
+                                $origUnitPrice = round($origUnitPrice * $bundleOriginalProportion);
+                            }
+                        } else {
+                            $price *= $trxProportion;
+                        }
                     }
                     $did = $item->distributor_id;
                     if (!$did && $item->product) {
@@ -2412,8 +2465,8 @@ class AuditController extends Controller
                         'name' => ($trx->is_bundle ? '📦 ' : '') . ($item->product?->name ?? 'Item Non-HP'),
                         'qty' => $qty,
                         'price' => $price,
-                        'original_price' => (float) ($item->selling_price ?? 0),
-                        'item_discount' => (float) ($item->item_discount ?? 0),
+                        'original_price' => $origUnitPrice,
+                        'item_discount' => $rawItemDiscount,
                         'brand' => $item->product?->brand ?? '-',
                         'type' => 'Item',
                         'is_hp' => false,
