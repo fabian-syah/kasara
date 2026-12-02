@@ -882,17 +882,6 @@ watch(() => props.isOpen, async (newVal) => {
     }
 });
 
-watch(() => [props.transaction, processedReceiptItems.value], async () => {
-    if (props.isOpen) {
-        await nextTick();
-        requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-                fit();
-            });
-        });
-    }
-}, { deep: true });
-
 const sendWaReceiptFromModal = async () => {
     // Buka tab baru kosong lebih dulu secara sinkron agar tidak diblokir oleh Safari Popup Blocker
     let newWindow = null;
@@ -1627,6 +1616,18 @@ const processedReceiptItems = computed(() => {
 
     return newList;
 });
+
+// Placed after processedReceiptItems to avoid TDZ ReferenceError during setup
+watch(() => [props.transaction, processedReceiptItems.value], async () => {
+    if (props.isOpen) {
+        await nextTick();
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                fit();
+            });
+        });
+    }
+}, { deep: true });
 </script>
 
 <style scoped>

@@ -1226,8 +1226,10 @@ import {
 } from 'lucide-vue-next'
 import axios from '../../api/axios'
 import { useAuthStore } from '../../store/auth'
+import { useToast } from '../../composables/useToast'
 
 const authStore = useAuthStore()
+const toast = useToast()
 const storageBaseUrl = computed(() => authStore.storageBaseUrl)
 
 const branches = ref([])
@@ -2237,6 +2239,7 @@ const fetchData = async () => {
         }
     } catch (error) {
         console.error('Error fetching ranking data:', error)
+        toast.error(error.response?.data?.message || 'Gagal memuat data peringkat. Silakan coba lagi.')
     } finally {
         loading.value = false
     }

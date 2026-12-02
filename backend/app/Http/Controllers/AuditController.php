@@ -303,6 +303,66 @@ class AuditController extends Controller
             $normalizedSalesCategories = array_unique(array_map(function ($c) {
                 return strtolower(str_replace(' ', '_', $c)); }, $salesCategories));
 
+            $fetchExchangeMaps = static function (iterable $rows): array {
+                $ttReceipts = [];
+                $dgReceipts = [];
+
+                foreach ($rows as $row) {
+                    $cleanReceipt = strtolower(trim((string) ($row->receipt_id ?? '')));
+                    if ($cleanReceipt === '') {
+                        continue;
+                    }
+                    $cat = strtolower(str_replace(' ', '_', (string) ($row->category ?? '')));
+                    $notes = strtolower((string) ($row->notes ?? ''));
+                    $sa = strtolower((string) ($row->sales_account ?? ''));
+
+                    if ($cat === 'tukar_tambah' || str_contains($notes, 'tukar tambah') || str_contains($notes, 'tukar_tambah') || str_contains($sa, 'tukar tambah') || str_contains($sa, 'tukar_tambah')) {
+                        $ttReceipts[$cleanReceipt] = $cleanReceipt;
+                    }
+                    if ($cat === 'downgrade' || str_contains($notes, 'downgrade') || str_contains($sa, 'downgrade')) {
+                        $dgReceipts[$cleanReceipt] = $cleanReceipt;
+                    }
+                }
+
+                $ttMap = [];
+                if (!empty($ttReceipts)) {
+                    foreach (array_chunk(array_values($ttReceipts), 500) as $chunk) {
+                        $records = DB::table('tukar_tambahs')
+                            ->whereIn(DB::raw('LOWER(TRIM(receipt_id))'), $chunk)
+                            ->select(
+                                DB::raw('LOWER(TRIM(receipt_id)) as clean_receipt_id'),
+                                DB::raw('COALESCE(SUM(outgoing_price), 0) as outgoing_price'),
+                                DB::raw('COALESCE(SUM(incoming_cost_price), 0) as incoming_cost_price')
+                            )
+                            ->groupBy(DB::raw('LOWER(TRIM(receipt_id))'))
+                            ->get();
+                        foreach ($records as $rec) {
+                            $ttMap[$rec->clean_receipt_id] = $rec;
+                        }
+                    }
+                }
+
+                $dgMap = [];
+                if (!empty($dgReceipts)) {
+                    foreach (array_chunk(array_values($dgReceipts), 500) as $chunk) {
+                        $records = DB::table('downgrades')
+                            ->whereIn(DB::raw('LOWER(TRIM(receipt_id))'), $chunk)
+                            ->select(
+                                DB::raw('LOWER(TRIM(receipt_id)) as clean_receipt_id'),
+                                DB::raw('COALESCE(SUM(outgoing_price), 0) as outgoing_price'),
+                                DB::raw('COALESCE(SUM(incoming_cost_price), 0) as incoming_cost_price')
+                            )
+                            ->groupBy(DB::raw('LOWER(TRIM(receipt_id))'))
+                            ->get();
+                        foreach ($records as $rec) {
+                            $dgMap[$rec->clean_receipt_id] = $rec;
+                        }
+                    }
+                }
+
+                return ['tt' => $ttMap, 'dg' => $dgMap];
+            };
+
             // Use Octane to run independent queries in parallel
             [$paginatedSales, $brandSalesRaw, $csSalesRaw, $dailyHistoryRaw, $typeStatsRaw, $conditionStatsRaw, $distributorStatsRaw, $soldProducts, $soldDistributors, $reportSummary] = Octane::concurrently([
                 // 1. Paginated Sales Query
@@ -464,32 +524,65 @@ class AuditController extends Controller
                 },
 
                 // 3. CS Sales Stats
-                function () use ($salesCategories, $startDate, $endDate, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $isAnalist) {
-                    $baseQuery = DB::table('stock_outs')->leftJoin('users', 'stock_outs.user_id', '=', 'users.id');
+                function () use ($salesCategories, $normalizedSalesCategories, $fetchExchangeMaps, $startDate, $endDate, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $isAnalist) {
+                    $baseQuery = DB::table('stock_outs')
+                        ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
+                        ->whereNull('stock_outs.deleted_at');
 
                     // Unified date logic with created_at fallback
                     $startTS = $startDate . ' 05:00:00';
                     $endTS = date('Y-m-d', strtotime($endDate . ' +1 day')) . ' 04:59:59';
 
-                    // AUTO-REPAIR: If inventory_user_id is missing or same as user_id but sales_account string exists, sync it
-                    // Expanded: Uses early $startTS/$endTS for unified created_at fallback range to capture all recent transactions
-                    $unmappedNames = DB::table('stock_outs')
-                        ->select('sales_account')
+                    $applyLocationScope = function ($q) use ($branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId) {
+                        if ($requestedBranchId) {
+                            $q->where(function ($sq) use ($requestedBranchId) {
+                                $sq->where('stock_outs.branch_id', $requestedBranchId)
+                                    ->orWhere(fn($fb) => $fb->whereNull('stock_outs.branch_id')->where('users.branch_id', $requestedBranchId));
+                            });
+                        } elseif ($requestedOnlineShopId) {
+                            $q->where(function ($sq) use ($requestedOnlineShopId) {
+                                $sq->where('stock_outs.online_shop_id', $requestedOnlineShopId)
+                                    ->orWhere(fn($fb) => $fb->whereNull('stock_outs.online_shop_id')->where('users.online_shop_id', $requestedOnlineShopId));
+                            });
+                        } elseif ($requestedWarehouseId) {
+                            $q->where(function ($sq) use ($requestedWarehouseId) {
+                                $sq->where('stock_outs.warehouse_id', $requestedWarehouseId)
+                                    ->orWhere(fn($fb) => $fb->whereNull('stock_outs.warehouse_id')->where('users.warehouse_id', $requestedWarehouseId));
+                            });
+                        } elseif ($requestedDistributorId) {
+                            $q->whereExists(fn($sub) => $sub->select(DB::raw(1))->from('users')->whereRaw("users.id = stock_outs.user_id OR users.id = stock_outs.inventory_user_id")->where('users.distributor_id', $requestedDistributorId));
+                        } else {
+                            $q->where(function ($sub) use ($branchIds, $onlineShopIds, $warehouseIds, $distributorIds) {
+                                if (!empty($branchIds))
+                                    $sub->orWhereIn('stock_outs.branch_id', $branchIds);
+                                if (!empty($onlineShopIds))
+                                    $sub->orWhereIn('stock_outs.online_shop_id', $onlineShopIds);
+                                if (!empty($warehouseIds))
+                                    $sub->orWhereIn('stock_outs.warehouse_id', $warehouseIds);
+                                if (!empty($distributorIds)) {
+                                    $sub->orWhereExists(fn($ssq) => $ssq->select(DB::raw(1))->from('users')->whereRaw("users.id = stock_outs.user_id OR users.id = stock_outs.inventory_user_id")->whereIn('users.distributor_id', $distributorIds));
+                                }
+                            });
+                        }
+                    };
+
+                    // AUTO-REPAIR: Scoped to the active slice so monthly/filtered views don't scan/lock all branches
+                    $unmappedQuery = DB::table('stock_outs')
+                        ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
+                        ->whereNull('stock_outs.deleted_at')
+                        ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), $normalizedSalesCategories)
                         ->where(function ($q) {
-                        $q->whereNull('inventory_user_id')
-                            ->orWhereRaw('inventory_user_id = user_id');
-                    })
-                        ->whereNotNull('sales_account')
-                        ->where(function ($q) use ($startDate, $endDate, $startTS, $endTS) {
-                        $q->whereBetween('reporting_date', [$startDate, $endDate])
-                            /* ->orWhereBetween('created_at', [$startTS, $endTS]) */ ;
-                    })
-                        ->distinct()
-                        ->pluck('sales_account');
+                            $q->whereNull('stock_outs.inventory_user_id')
+                                ->orWhereRaw('stock_outs.inventory_user_id = stock_outs.user_id');
+                        })
+                        ->whereNotNull('stock_outs.sales_account')
+                        ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate]);
+                    $applyLocationScope($unmappedQuery);
+
+                    $unmappedNames = $unmappedQuery->distinct()->pluck('stock_outs.sales_account');
 
                     if ($unmappedNames->isNotEmpty()) {
-                        // Bulletproof fuzzy mapping: Fetch users and perform trim-insensitive comparisons
-                        $allUsers = \App\Models\User::orderBy('id')->get();
+                        $allUsers = \App\Models\User::select(['id', 'name', 'full_name'])->orderBy('id')->get();
                         $usersMap = [];
                         foreach ($unmappedNames as $typedName) {
                             $cleanTyped = strtolower(trim($typedName));
@@ -507,20 +600,26 @@ class AuditController extends Controller
                         }
 
                         foreach ($usersMap as $name => $userId) {
-                            DB::table('stock_outs')
+                            $updateQuery = DB::table('stock_outs')
+                                ->whereNull('deleted_at')
+                                ->whereIn(DB::raw("LOWER(REPLACE(category, ' ', '_'))"), $normalizedSalesCategories)
                                 ->where(function ($q) {
                                     $q->whereNull('inventory_user_id')
                                         ->orWhereRaw('inventory_user_id = user_id');
                                 })
                                 ->where('sales_account', $name)
-                                ->where(function ($q) use ($startDate, $endDate, $startTS, $endTS) {
-                                    $q->whereBetween('reporting_date', [$startDate, $endDate])
-                                        /* ->orWhereBetween('created_at', [$startTS, $endTS]) */ ;
-                                })
+                                ->whereBetween('reporting_date', [$startDate, $endDate])
                                 ->where(function ($q) use ($userId) {
                                     $q->whereNull('inventory_user_id')->orWhere('inventory_user_id', '!=', $userId);
-                                })
-                                ->update(['inventory_user_id' => $userId]);
+                                });
+                            if ($requestedBranchId) {
+                                $updateQuery->where('branch_id', $requestedBranchId);
+                            } elseif ($requestedOnlineShopId) {
+                                $updateQuery->where('online_shop_id', $requestedOnlineShopId);
+                            } elseif ($requestedWarehouseId) {
+                                $updateQuery->where('warehouse_id', $requestedWarehouseId);
+                            }
+                            $updateQuery->update(['inventory_user_id' => $userId]);
                         }
                     }
 
@@ -529,40 +628,8 @@ class AuditController extends Controller
                             /* ->orWhereBetween('stock_outs.created_at', [$startTS, $endTS]) */ ;
                     });
 
-                    $baseQuery->where(function ($q) use ($branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $isAnalist) {
-                        $userCheck = function ($sq, $col, $ids) {
-                            $sq->orWhereIn("stock_outs.$col", $ids)
-                                ->orWhere(function ($ssq) use ($col, $ids) {
-                                    $ssq->whereNull("stock_outs.$col")
-                                        ->whereExists(function ($sub) use ($col, $ids) {
-                                            $sub->select(DB::raw(1))->from('users')
-                                                ->whereRaw("users.id = stock_outs.user_id OR users.id = stock_outs.inventory_user_id")
-                                                ->whereIn("users.$col", $ids);
-                                        });
-                                });
-                        };
-
-                        if ($requestedBranchId) {
-                            $q->where('stock_outs.branch_id', $requestedBranchId);
-                        } elseif ($requestedOnlineShopId) {
-                            $q->where('stock_outs.online_shop_id', $requestedOnlineShopId);
-                        } elseif ($requestedWarehouseId) {
-                            $q->where('stock_outs.warehouse_id', $requestedWarehouseId);
-                        } elseif ($requestedDistributorId) {
-                            $q->whereExists(fn($sub) => $sub->select(DB::raw(1))->from('users')->whereRaw("users.id = stock_outs.user_id OR users.id = stock_outs.inventory_user_id")->where('users.distributor_id', $requestedDistributorId));
-                        } else {
-                            $q->where(function ($sub) use ($branchIds, $onlineShopIds, $warehouseIds, $distributorIds) {
-                                if (!empty($branchIds))
-                                    $sub->orWhereIn('stock_outs.branch_id', $branchIds);
-                                if (!empty($onlineShopIds))
-                                    $sub->orWhereIn('stock_outs.online_shop_id', $onlineShopIds);
-                                if (!empty($warehouseIds))
-                                    $sub->orWhereIn('stock_outs.warehouse_id', $warehouseIds);
-                                if (!empty($distributorIds)) {
-                                    $sub->orWhereExists(fn($ssq) => $ssq->select(DB::raw(1))->from('users')->whereRaw("users.id = stock_outs.user_id OR users.id = stock_outs.inventory_user_id")->whereIn('users.distributor_id', $distributorIds));
-                                }
-                            });
-                        }
+                    $baseQuery->where(function ($q) use ($applyLocationScope) {
+                        $applyLocationScope($q);
                     });
 
                     // Breakdown Query - Include All (Sales & Activity)
@@ -639,9 +706,11 @@ class AuditController extends Controller
                             DB::raw("sum(case when stock_outs.category = 'retur' then stock_out_non_hp_items.quantity else 0 end) as rt_nhp")
                         )->groupBy('owner_id')->get()->keyBy('owner_id');
 
-                    $transactions = (clone $baseQuery)->leftJoin('users as owners', function ($join) {
-                        $join->on('owners.id', '=', DB::raw('COALESCE(stock_outs.inventory_user_id, stock_outs.user_id)'));
-                    })->select(
+                    $transactions = (clone $baseQuery)
+                        ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), $normalizedSalesCategories)
+                        ->leftJoin('users as owners', function ($join) {
+                            $join->on('owners.id', '=', DB::raw('COALESCE(stock_outs.inventory_user_id, stock_outs.user_id)'));
+                        })->select(
                             'owners.id as owner_id',
                             'owners.name as cs_name',
                             'owners.full_name as full_name',
@@ -653,12 +722,12 @@ class AuditController extends Controller
                             'stock_outs.paid_amount',
                             'stock_outs.total_discount',
                             'stock_outs.notes',
-                            'stock_outs.sales_account',
-                            DB::raw('(SELECT COALESCE(SUM(tt.outgoing_price), 0) FROM tukar_tambahs tt WHERE LOWER(TRIM(tt.receipt_id)) = LOWER(TRIM(stock_outs.receipt_id)) LIMIT 1) as tt_outgoing_price'),
-                            DB::raw('(SELECT COALESCE(SUM(tt.incoming_cost_price), 0) FROM tukar_tambahs tt WHERE LOWER(TRIM(tt.receipt_id)) = LOWER(TRIM(stock_outs.receipt_id)) LIMIT 1) as tt_incoming_cost_price'),
-                            DB::raw('(SELECT COALESCE(SUM(dg.outgoing_price), 0) FROM downgrades dg WHERE LOWER(TRIM(dg.receipt_id)) = LOWER(TRIM(stock_outs.receipt_id)) LIMIT 1) as dg_outgoing_price'),
-                            DB::raw('(SELECT COALESCE(SUM(dg.incoming_cost_price), 0) FROM downgrades dg WHERE LOWER(TRIM(dg.receipt_id)) = LOWER(TRIM(stock_outs.receipt_id)) LIMIT 1) as dg_incoming_cost_price')
+                            'stock_outs.sales_account'
                         )->get();
+
+                    $exchangeMaps = $fetchExchangeMaps($transactions);
+                    $ttMap = $exchangeMaps['tt'];
+                    $dgMap = $exchangeMaps['dg'];
 
                     $ownerGroups = [];
 
@@ -684,6 +753,7 @@ class AuditController extends Controller
                         $cat = strtolower(str_replace(' ', '_', $tx->category ?? ''));
                         if ($cat === 'cancel_penjualan') continue;
                         $price = $cat === 'balancing' ? (float) ($tx->selling_price ?? 0) : (in_array($cat, ['dp', 'pelunasan_dp']) ? max(0, abs((float) ($tx->paid_amount ?? 0))) : max(0, abs((float) ($tx->selling_price ?? 0))));
+                        $cleanReceipt = strtolower(trim((string) ($tx->receipt_id ?? '')));
 
                         $saleType = 'ignored';
                         if ($cat === 'tukar_tambah' || str_contains($notes, 'tukar tambah') || str_contains($notes, 'tukar_tambah') || str_contains($sa, 'tukar tambah') || str_contains($sa, 'tukar_tambah')) {
@@ -704,11 +774,12 @@ class AuditController extends Controller
                             $ownerGroups[$ownerId]['total_omset'] += $price;
                             $ownerGroups[$ownerId]['grand_total'] += $price;
                         } elseif ($saleType === 'tukar_tambah') {
-                            $outPrice = floatval($tx->tt_outgoing_price ?? 0);
+                            $ttRec = $ttMap[$cleanReceipt] ?? null;
+                            $outPrice = floatval($ttRec->outgoing_price ?? 0);
                             if ($outPrice <= 0) {
                                 $outPrice = $price;
                             }
-                            $inPrice = floatval($tx->tt_incoming_cost_price ?? 0);
+                            $inPrice = floatval($ttRec->incoming_cost_price ?? 0);
                             if ($inPrice <= 0) {
                                 $inPrice = max(0, $outPrice - $price);
                             }
@@ -720,8 +791,9 @@ class AuditController extends Controller
                                 $ownerGroups[$ownerId]['total_activity_rp'] += $inTtVal;
                             }
                         } elseif ($saleType === 'downgrade') {
-                            $outDg = floatval($tx->dg_outgoing_price ?? 0);
-                            $inDg = floatval($tx->dg_incoming_cost_price ?? 0);
+                            $dgRec = $dgMap[$cleanReceipt] ?? null;
+                            $outDg = floatval($dgRec->outgoing_price ?? 0);
+                            $inDg = floatval($dgRec->incoming_cost_price ?? 0);
                             if ($outDg > 0 || $inDg > 0) {
                                 $ownerGroups[$ownerId]['total_omset'] += $outDg;
                                 $ownerGroups[$ownerId]['grand_total'] += ($outDg - $inDg);
@@ -809,7 +881,7 @@ class AuditController extends Controller
                 },
 
                 // 4. Daily History
-                function () use ($startDate, $endDate, $salesCategories, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedLocationType, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $isAnalist) {
+                function () use ($startDate, $endDate, $salesCategories, $fetchExchangeMaps, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedLocationType, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $isAnalist) {
                     $startTS = $startDate . ' 05:00:00';
                     $endTS = date('Y-m-d', strtotime($endDate . ' +1 day')) . ' 04:59:59';
 
@@ -890,12 +962,12 @@ class AuditController extends Controller
                         'stock_outs.paid_amount',
                         'stock_outs.total_discount',
                         'stock_outs.notes',
-                        'stock_outs.sales_account',
-                        DB::raw('(SELECT COALESCE(SUM(tt.outgoing_price), 0) FROM tukar_tambahs tt WHERE LOWER(TRIM(tt.receipt_id)) = LOWER(TRIM(stock_outs.receipt_id)) LIMIT 1) as tt_outgoing_price'),
-                        DB::raw('(SELECT COALESCE(SUM(tt.incoming_cost_price), 0) FROM tukar_tambahs tt WHERE LOWER(TRIM(tt.receipt_id)) = LOWER(TRIM(stock_outs.receipt_id)) LIMIT 1) as tt_incoming_cost_price'),
-                        DB::raw('(SELECT COALESCE(SUM(dg.outgoing_price), 0) FROM downgrades dg WHERE LOWER(TRIM(dg.receipt_id)) = LOWER(TRIM(stock_outs.receipt_id)) LIMIT 1) as dg_outgoing_price'),
-                        DB::raw('(SELECT COALESCE(SUM(dg.incoming_cost_price), 0) FROM downgrades dg WHERE LOWER(TRIM(dg.receipt_id)) = LOWER(TRIM(stock_outs.receipt_id)) LIMIT 1) as dg_incoming_cost_price')
+                        'stock_outs.sales_account'
                     )->get();
+
+                    $exchangeMaps = $fetchExchangeMaps($transactions);
+                    $ttMap = $exchangeMaps['tt'];
+                    $dgMap = $exchangeMaps['dg'];
 
                     $dailyStats = [];
 
@@ -917,6 +989,7 @@ class AuditController extends Controller
                         $cat = strtolower(str_replace(' ', '_', $tx->category ?? ''));
                         if ($cat === 'cancel_penjualan') continue;
                         $price = $cat === 'balancing' ? (float) ($tx->selling_price ?? 0) : (in_array($cat, ['dp', 'pelunasan_dp']) ? max(0, abs((float) ($tx->paid_amount ?? 0))) : max(0, abs((float) ($tx->selling_price ?? 0))));
+                        $cleanReceipt = strtolower(trim((string) ($tx->receipt_id ?? '')));
 
                         $saleType = 'ignored';
                         if ($cat === 'tukar_tambah' || str_contains($notes, 'tukar tambah') || str_contains($notes, 'tukar_tambah') || str_contains($sa, 'tukar tambah') || str_contains($sa, 'tukar_tambah')) {
@@ -937,19 +1010,21 @@ class AuditController extends Controller
                             $dailyStats[$date]['total_omset'] += $price;
                             $dailyStats[$date]['omset_bersih'] += $price;
                         } elseif ($saleType === 'tukar_tambah') {
-                            $outPrice = floatval($tx->tt_outgoing_price ?? 0);
+                            $ttRec = $ttMap[$cleanReceipt] ?? null;
+                            $outPrice = floatval($ttRec->outgoing_price ?? 0);
                             if ($outPrice <= 0) {
                                 $outPrice = $price;
                             }
-                            $inPrice = floatval($tx->tt_incoming_cost_price ?? 0);
+                            $inPrice = floatval($ttRec->incoming_cost_price ?? 0);
                             if ($inPrice <= 0) {
                                 $inPrice = max(0, $outPrice - $price);
                             }
                             $dailyStats[$date]['total_omset'] += $outPrice;
                             $dailyStats[$date]['omset_bersih'] += ($outPrice - $inPrice);
                         } elseif ($saleType === 'downgrade') {
-                            $outDg = floatval($tx->dg_outgoing_price ?? 0);
-                            $inDg = floatval($tx->dg_incoming_cost_price ?? 0);
+                            $dgRec = $dgMap[$cleanReceipt] ?? null;
+                            $outDg = floatval($dgRec->outgoing_price ?? 0);
+                            $inDg = floatval($dgRec->incoming_cost_price ?? 0);
 
                             if ($outDg > 0 || $inDg > 0) {
                                 $dailyStats[$date]['total_omset'] += $outDg;
@@ -1271,7 +1346,7 @@ class AuditController extends Controller
                 },
 
                 // 10. Unified Report Summary
-                function () use ($salesCategories, $startDate, $endDate, $stockStartDate, $stockEndDate, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $requestedLocationType, $paymentMethods, $distributors, $isUnrestricted, $isAnalist, $isSuperAdmin, $currentRoles, $isInventoryRole, $userId, $userName) {
+                function () use ($salesCategories, $fetchExchangeMaps, $startDate, $endDate, $stockStartDate, $stockEndDate, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $requestedLocationType, $paymentMethods, $distributors, $isUnrestricted, $isAnalist, $isSuperAdmin, $currentRoles, $isInventoryRole, $userId, $userName) {
                     try {
                         $allowedGlobalRoles = ['super_admin', 'analist', 'analis', 'owner', 'Owner', 'pimpinan', 'management', 'developer', 'pimpinan_pusat', 'audit'];
                         $isGlobalUnrestricted = !empty(array_intersect($allowedGlobalRoles, $currentRoles));
@@ -1462,6 +1537,7 @@ class AuditController extends Controller
                         $applyLocalScope($rawStatsQuery);
                         $rawStats = $rawStatsQuery->whereIn('stock_outs.category', $salesCategories)
                             ->select(
+                                'stock_outs.id',
                                 'payment_method_id',
                                 'category',
                                 'receipt_id',
@@ -1470,14 +1546,23 @@ class AuditController extends Controller
                                 'total_discount',
                                 'split_payments',
                                 'notes',
-                                'sales_account',
-                                DB::raw('(SELECT COUNT(id) FROM audit_answers WHERE audit_answers.stock_out_id = stock_outs.id LIMIT 1) as audit_answered'),
-                                DB::raw('(SELECT COALESCE(SUM(tt.outgoing_price), 0) FROM tukar_tambahs tt WHERE LOWER(TRIM(tt.receipt_id)) = LOWER(TRIM(stock_outs.receipt_id)) LIMIT 1) as tt_outgoing_price'),
-                                DB::raw('(SELECT COALESCE(SUM(tt.incoming_cost_price), 0) FROM tukar_tambahs tt WHERE LOWER(TRIM(tt.receipt_id)) = LOWER(TRIM(stock_outs.receipt_id)) LIMIT 1) as tt_incoming_cost_price'),
-                                DB::raw('(SELECT COALESCE(SUM(dg.outgoing_price), 0) FROM downgrades dg WHERE LOWER(TRIM(dg.receipt_id)) = LOWER(TRIM(stock_outs.receipt_id)) LIMIT 1) as dg_outgoing_price'),
-                                DB::raw('(SELECT COALESCE(SUM(dg.incoming_cost_price), 0) FROM downgrades dg WHERE LOWER(TRIM(dg.receipt_id)) = LOWER(TRIM(stock_outs.receipt_id)) LIMIT 1) as dg_incoming_cost_price')
+                                'sales_account'
                             )
                             ->get();
+
+                        $exchangeMaps = $fetchExchangeMaps($rawStats);
+                        $ttMap = $exchangeMaps['tt'];
+                        $dgMap = $exchangeMaps['dg'];
+
+                        $auditedStockOutIds = [];
+                        $rawStatIds = $rawStats->pluck('id')->filter()->unique()->values()->toArray();
+                        if (!empty($rawStatIds)) {
+                            foreach (array_chunk($rawStatIds, 1000) as $idChunk) {
+                                foreach (DB::table('audit_answers')->whereIn('stock_out_id', $idChunk)->distinct()->pluck('stock_out_id') as $aid) {
+                                    $auditedStockOutIds[$aid] = true;
+                                }
+                            }
+                        }
 
                         $baseSalesOnly = 0;
                         $tradeSelisih = 0;
@@ -1496,6 +1581,7 @@ class AuditController extends Controller
                             $sa = strtolower($ps->sales_account ?? '');
                             $cat = strtolower(str_replace(' ', '_', $ps->category ?? ''));
                             $price = $cat === 'balancing' ? (float) ($ps->selling_price ?? 0) : (in_array($cat, ['dp', 'pelunasan_dp']) ? max(0, abs((float) ($ps->paid_amount ?? 0))) : max(0, abs((float) ($ps->selling_price ?? 0))));
+                            $cleanReceipt = strtolower(trim((string) ($ps->receipt_id ?? '')));
 
                             $saleType = 'ignored';
                             if ($cat === 'tukar_tambah') {
@@ -1516,7 +1602,7 @@ class AuditController extends Controller
                             if ($cat === 'cancel_penjualan') {
                                 $totalCancelGlobal++;
                                 continue;
-                            } elseif (($ps->audit_answered ?? 0) > 0) {
+                            } elseif (isset($auditedStockOutIds[$ps->id])) {
                                 $totalSudahDiaudit++;
                             } else {
                                 $totalBelumDiaudit++;
@@ -1556,18 +1642,20 @@ class AuditController extends Controller
                             if ($saleType === 'base_sale' || $saleType === 'balancing') {
                                 $baseSalesOnly += $effectivePrice;
                             } elseif ($saleType === 'tukar_tambah') {
-                                $outPrice = floatval($ps->tt_outgoing_price ?? 0);
+                                $ttRec = $ttMap[$cleanReceipt] ?? null;
+                                $outPrice = floatval($ttRec->outgoing_price ?? 0);
                                 if ($outPrice <= 0) {
                                     $outPrice = $effectivePrice;
                                 }
-                                $inPrice = floatval($ps->tt_incoming_cost_price ?? 0);
+                                $inPrice = floatval($ttRec->incoming_cost_price ?? 0);
 
                                 $totalTradeOutgoing += $outPrice;
                                 $totalTradeIncoming += $inPrice;
                                 $tradeSelisih += $effectivePrice;
                             } elseif ($saleType === 'downgrade') {
-                                $outDg = floatval($ps->dg_outgoing_price ?? 0);
-                                $inDg = floatval($ps->dg_incoming_cost_price ?? 0);
+                                $dgRec = $dgMap[$cleanReceipt] ?? null;
+                                $outDg = floatval($dgRec->outgoing_price ?? 0);
+                                $inDg = floatval($dgRec->incoming_cost_price ?? 0);
                                 if ($outDg > 0 || $inDg > 0) {
                                     $totalDowngradeOutgoing += $outDg;
                                     $totalDowngradeIncoming += $inDg;
@@ -2136,7 +2224,7 @@ class AuditController extends Controller
                         ];
                     }
                 }
-            ]);
+            ], 30000);
             ;
 
 
