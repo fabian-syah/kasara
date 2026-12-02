@@ -1178,13 +1178,16 @@ const formatCurrency = (value) => {
     return new Intl.NumberFormat('id-ID', {
         style: 'currency',
         currency: 'IDR',
-        minimumFractionDigits: 0
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0
     }).format(value);
 };
 
 const formatNumber = (value) => {
     if (value === null || value === undefined || isNaN(value)) return '0';
-    return new Intl.NumberFormat('id-ID').format(value);
+    return new Intl.NumberFormat('id-ID', {
+        maximumFractionDigits: 0
+    }).format(value);
 };
 
 // Computed property for Receipt Title
@@ -1494,9 +1497,9 @@ const processedReceiptItems = computed(() => {
                 let groupDiscountTotal = 0;
                 
                 groupItems.forEach((child) => {
-                    const originalPrice = child.pivot?.selling_price || child.price || child.selling_price || 0;
-                    const discount = child.pivot?.item_discount || child.discount || child.item_discount || 0;
-                    const qty = child.qty || 1;
+                    const originalPrice = Number(child.original_price ?? child.pivot?.selling_price ?? child.price ?? child.selling_price ?? 0);
+                    const discount = Number(child.item_discount ?? child.pivot?.item_discount ?? child.discount ?? 0);
+                    const qty = Number(child.qty || 1);
                     
                     groupOriginalTotal += (originalPrice * qty);
                     groupDiscountTotal += (discount * qty);
