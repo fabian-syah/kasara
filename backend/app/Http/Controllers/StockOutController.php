@@ -293,32 +293,79 @@ class StockOutController extends Controller
     {
         /** @var \App\Models\User|null $user */
         $user = Auth::user();
-        
+
         $query = StockOut::with(['items.product', 'nonHpDetails.product'])
             ->where('category', 'dp')
-            ->where('is_dp_settled', false);
+            ->where(function ($q) {
+                $q->where('is_dp_settled', false)->orWhereNull('is_dp_settled');
+            })
+            ->where(function ($q) {
+                $q->whereNull('status')->orWhere('status', '!=', 'cancelled');
+            });
+
+        $applyLocationScope = static function ($builder, array $bIds, array $wIds, array $osIds): void {
+            $builder->where(function ($q) use ($bIds, $wIds, $osIds) {
+                if (!empty($bIds)) {
+                    $q->orWhereIn('stock_outs.branch_id', $bIds)
+                        ->orWhere(function ($fb) use ($bIds) {
+                            $fb->whereNull('stock_outs.branch_id')
+                                ->where(function ($uq) use ($bIds) {
+                                    $uq->whereHas('inventoryUser', fn($iq) => $iq->whereIn('branch_id', $bIds))
+                                        ->orWhereHas('user', fn($u) => $u->whereIn('branch_id', $bIds));
+                                });
+                        });
+                }
+                if (!empty($wIds)) {
+                    $q->orWhereIn('stock_outs.warehouse_id', $wIds)
+                        ->orWhere(function ($fb) use ($wIds) {
+                            $fb->whereNull('stock_outs.warehouse_id')
+                                ->where(function ($uq) use ($wIds) {
+                                    $uq->whereHas('inventoryUser', fn($iq) => $iq->whereIn('warehouse_id', $wIds))
+                                        ->orWhereHas('user', fn($u) => $u->whereIn('warehouse_id', $wIds));
+                                });
+                        });
+                }
+                if (!empty($osIds)) {
+                    $q->orWhereIn('stock_outs.online_shop_id', $osIds)
+                        ->orWhere(function ($fb) use ($osIds) {
+                            $fb->whereNull('stock_outs.online_shop_id')
+                                ->where(function ($uq) use ($osIds) {
+                                    $uq->whereHas('inventoryUser', fn($iq) => $iq->whereIn('online_shop_id', $osIds))
+                                        ->orWhereHas('user', fn($u) => $u->whereIn('online_shop_id', $osIds));
+                                });
+                        });
+                }
+                if (empty($bIds) && empty($wIds) && empty($osIds)) {
+                    $q->whereRaw('1 = 0');
+                }
+            });
+        };
 
         // LOCATION FILTER (ISOLATION)
         $unrestrictedRoles = ['super_admin', 'admin_produk', 'owner'];
         if ($user && !$user->hasRole($unrestrictedRoles)) {
-            $query->whereHas('user', function ($q) use ($user) {
-                $bIds = $user->getAccessibleBranchIds();
-                $wIds = $user->getAccessibleWarehouseIds();
-                $osIds = $user->getAccessibleOnlineShopIds();
+            $bIds = $user->getAccessibleBranchIds();
+            if (empty($bIds) && $user->branch_id) {
+                $bIds = [$user->branch_id];
+            }
+            $wIds = $user->getAccessibleWarehouseIds();
+            if (empty($wIds) && $user->warehouse_id) {
+                $wIds = [$user->warehouse_id];
+            }
+            $osIds = $user->getAccessibleOnlineShopIds();
+            if (empty($osIds) && $user->online_shop_id) {
+                $osIds = [$user->online_shop_id];
+            }
 
-                $q->where(function ($sq) use ($bIds, $wIds, $osIds) {
-                    if (!empty($bIds)) $sq->orWhereIn('branch_id', $bIds);
-                    if (!empty($wIds)) $sq->orWhereIn('warehouse_id', $wIds);
-                    if (!empty($osIds)) $sq->orWhereIn('online_shop_id', $osIds);
-                });
-            });
+            $applyLocationScope($query, $bIds, $wIds, $osIds);
         }
 
-        // Additional filter by requested branch_id if provided (useful for admins selecting a branch)
-        if ($request->branch_id) {
-            $query->whereHas('user', function ($q) use ($request) {
-                $q->where('branch_id', $request->branch_id);
-            });
+        // Additional filter by requested location if provided (from selected CS account / branch selector)
+        $reqBranches = $request->branch_id ? [(int) $request->branch_id] : [];
+        $reqWarehouses = $request->warehouse_id ? [(int) $request->warehouse_id] : [];
+        $reqShops = $request->online_shop_id ? [(int) $request->online_shop_id] : [];
+        if (!empty($reqBranches) || !empty($reqWarehouses) || !empty($reqShops)) {
+            $applyLocationScope($query, $reqBranches, $reqWarehouses, $reqShops);
         }
 
         $dps = $query->orderBy('created_at', 'desc')->get();

@@ -70,6 +70,10 @@ const fetchActiveDps = async () => {
             params.branch_id = props.selectedAccountObject.branch_id;
         } else if (props.selectedAccountObject?.branch?.id) {
             params.branch_id = props.selectedAccountObject.branch.id;
+        } else if (props.selectedAccountObject?.warehouse_id) {
+            params.warehouse_id = props.selectedAccountObject.warehouse_id;
+        } else if (props.selectedAccountObject?.online_shop_id) {
+            params.online_shop_id = props.selectedAccountObject.online_shop_id;
         }
 
         const response = await api.get('/stock-outs/active-dps', { params });
