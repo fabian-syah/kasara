@@ -104,9 +104,61 @@ const rangeLabels = {
     'all': 'Semua Waktu'
 };
 
+const monthNamesId = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+const monthOptions = computed(() => {
+    const base = getLogicalDate();
+    const list = [];
+    for (let i = 0; i < 24; i++) {
+        const d = new Date(base.getFullYear(), base.getMonth() - i, 1);
+        const y = d.getFullYear();
+        const m = d.getMonth() + 1;
+        const value = `${y}-${String(m).padStart(2, '0')}`;
+        const label = `${monthNamesId[d.getMonth()]} ${y}`;
+        list.push({ value, label });
+    }
+    return list;
+});
+
+const selectedMonth = computed({
+    get() {
+        const s = filters.value.start_date;
+        const e = filters.value.end_date;
+        if (!s || !e) return '';
+        const [sy, sm, sd] = s.split('-').map(Number);
+        if (sd !== 1) return '';
+        const lastDay = formatDateStr(new Date(sy, sm, 0));
+        const todayStr = getTodayLocal();
+        const currentYm = todayStr.slice(0, 7);
+        const ym = `${sy}-${String(sm).padStart(2, '0')}`;
+        if (e === lastDay || (ym === currentYm && e === todayStr)) {
+            return ym;
+        }
+        return '';
+    },
+    set(val) {
+        if (!val) return;
+        const [y, m] = val.split('-').map(Number);
+        const start = new Date(y, m - 1, 1);
+        const endOfMonth = new Date(y, m, 0);
+        const todayStr = getTodayLocal();
+        const endStr = formatDateStr(endOfMonth);
+        filters.value.start_date = formatDateStr(start);
+        filters.value.end_date = endStr > todayStr ? todayStr : endStr;
+        fetchRanking();
+    }
+});
+
 const activeRangeLabel = computed(() => {
     const range = activeRange.value;
     if (rangeLabels[range]) return rangeLabels[range];
+    if (selectedMonth.value) {
+        const found = monthOptions.value.find(m => m.value === selectedMonth.value);
+        if (found) return found.label;
+    }
     if (filters.value.start_date && filters.value.start_date === filters.value.end_date) return filters.value.start_date;
     return `${filters.value.start_date || 'Awal'} - ${filters.value.end_date || 'Akhir'}`;
 });
@@ -399,7 +451,7 @@ const exportToPDF = async () => {
                 <!-- Inner Glow -->
                 <div class="absolute -inset-0.5 bg-gradient-to-r from-emerald-500/20 via-surface-700/50 to-emerald-500/20 rounded-[28px] blur-sm opacity-50"></div>
                 
-                <div class="relative grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-6 p-5 md:p-8 bg-surface-800/80 backdrop-blur-2xl border border-surface-700/50 rounded-[24px] shadow-2xl">
+                <div class="relative grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-5 p-5 md:p-8 bg-surface-800/80 backdrop-blur-2xl border border-surface-700/50 rounded-[24px] shadow-2xl">
                     
                     <!-- Presets Group -->
                     <div class="flex flex-col space-y-3 xl:col-span-3">
@@ -414,8 +466,23 @@ const exportToPDF = async () => {
                         </div>
                     </div>
 
+                    <!-- Monthly Filter -->
+                    <div v-if="!isRestricted" class="flex flex-col space-y-3 xl:col-span-3">
+                        <label for="ranking-month-filter" class="text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] ml-1">Filter Bulanan</label>
+                        <div class="flex items-center bg-surface-900 border border-surface-700/50 rounded-2xl px-4 gap-3 focus-within:border-emerald-500/50 transition-all duration-300 shadow-inner h-[56px]">
+                            <Calendar class="w-4 h-4 md:w-5 md:h-5 text-emerald-500 shrink-0" />
+                            <select id="ranking-month-filter" v-model="selectedMonth"
+                                class="bg-transparent text-xs md:text-sm text-text-primary outline-none font-black uppercase w-full cursor-pointer">
+                                <option value="" class="bg-surface-900 text-text-secondary">-- Pilih Bulan --</option>
+                                <option v-for="m in monthOptions" :key="m.value" :value="m.value" class="bg-surface-900 text-text-primary">
+                                    {{ m.label }}
+                                </option>
+                            </select>
+                        </div>
+                    </div>
+
                     <!-- Custom Range -->
-                    <div class="flex flex-col space-y-3 md:col-span-1 xl:col-span-6">
+                    <div class="flex flex-col space-y-3 md:col-span-2 xl:col-span-6">
                         <label class="text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] ml-1">Filter Periode</label>
                         <div class="flex flex-col lg:flex-row items-stretch gap-3">
                             <div class="flex-1 flex items-center bg-surface-900 border border-surface-700/50 rounded-2xl px-4 md:px-5 gap-3 md:gap-4 group/input focus-within:border-emerald-500/50 transition-all duration-500 shadow-inner h-[56px]">
