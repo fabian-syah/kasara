@@ -422,6 +422,8 @@ class StockOpnameController extends Controller
             $todayOpnameIds = $todayOpnameQuery->pluck('id');
 
             if ($todayOpnameIds->isNotEmpty()) {
+                $opnameMethodsById = StockOpname::whereIn('id', $todayOpnameIds)->pluck('method', 'id');
+
                 $auditedImeis = StockOpnameItem::whereIn('stock_opname_id', $todayOpnameIds)
                     ->whereNotNull('imei')
                     ->where('imei', '!=', '-')
@@ -431,10 +433,12 @@ class StockOpnameController extends Controller
 
                 $auditedItemsData = StockOpnameItem::whereIn('stock_opname_id', $todayOpnameIds)->get();
                 foreach ($auditedItemsData as $ait) {
+                    $aitMethod = $opnameMethodsById[$ait->stock_opname_id] ?? 'by_unit';
                     if ($ait->imei && $ait->imei !== '-') {
                         $auditedMapByImei[strtoupper(trim((string)$ait->imei))] = $ait;
                     }
-                    if ($ait->product_name) {
+                    // Only mark whole-variant unit keys as audited from by_unit sessions so partial by_imei audits don't hide remaining units
+                    if ($aitMethod === 'by_unit' && $ait->product_name) {
                         $bKey = strtoupper(trim($ait->brand ?? ''));
                         $pKey = strtoupper(trim($ait->product_name));
                         $sKey = strtoupper(trim($ait->storage ?? ''));

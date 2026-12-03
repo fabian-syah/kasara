@@ -1906,6 +1906,25 @@ onUnmounted(() => {
                         </p>
                     </div>
 
+                    <!-- Info banner when some/most units were already SO'd today -->
+                    <div v-if="!isReOpnameMode && (hasTodayCompletedOpname || previousOpnameInfo)"
+                        class="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                        <div class="space-y-1 text-left">
+                            <div class="flex items-center gap-2 text-xs font-black text-amber-400">
+                                <RotateCcw :size="15" />
+                                <span>Sudah ada SO hari ini ({{ previousOpnameInfo?.opname_number || 'Hari Ini' }})</span>
+                            </div>
+                            <p class="text-[11px] text-amber-200/90 leading-relaxed">
+                                Daftar di bawah hanya menampilkan unit yang belum di-SO hari ini. Klik tombol di kanan jika ingin menampilkan seluruh stok lagi (SO Ulang).
+                            </p>
+                        </div>
+                        <button type="button" @click="startReOpnameMode()"
+                            class="w-full sm:w-auto shrink-0 min-h-[40px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer">
+                            <RotateCcw :size="14" />
+                            <span>SO Ulang (Tampilkan Semua)</span>
+                        </button>
+                    </div>
+
                     <!-- 1. MULTI-SELECT BRAND -->
                     <div class="space-y-3 bg-surface-800 p-4 sm:p-5 rounded-2xl border border-surface-700 shadow-xs">
                         <div class="flex items-center justify-between flex-wrap gap-2">
@@ -2102,6 +2121,25 @@ onUnmounted(() => {
                         <p class="text-text-secondary font-medium text-xs sm:text-sm">
                             Pilih model/tipe HP di bawah untuk memeriksa nomor seri IMEI satu per satu.
                         </p>
+                    </div>
+
+                    <!-- Info banner when some/most units were already SO'd today -->
+                    <div v-if="!isReOpnameMode && (hasTodayCompletedOpname || previousOpnameInfo)"
+                        class="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                        <div class="space-y-1 text-left">
+                            <div class="flex items-center gap-2 text-xs font-black text-amber-400">
+                                <RotateCcw :size="15" />
+                                <span>Sudah ada SO hari ini ({{ previousOpnameInfo?.opname_number || 'Hari Ini' }})</span>
+                            </div>
+                            <p class="text-[11px] text-amber-200/90 leading-relaxed">
+                                Daftar di bawah hanya menampilkan unit yang belum di-SO hari ini. Klik tombol di kanan jika ingin menampilkan seluruh stok lagi (SO Ulang).
+                            </p>
+                        </div>
+                        <button type="button" @click="startReOpnameMode()"
+                            class="w-full sm:w-auto shrink-0 min-h-[40px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer">
+                            <RotateCcw :size="14" />
+                            <span>SO Ulang (Tampilkan Semua)</span>
+                        </button>
                     </div>
 
                     <!-- Multi-Brand Filter Chips for Types -->
