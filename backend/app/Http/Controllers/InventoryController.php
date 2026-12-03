@@ -600,20 +600,23 @@ class InventoryController extends Controller
                 return response()->json(['message' => 'Password akun ' . $targetUser->name . ' salah'], 422);
             }
 
-            // Check if current price is 0
+            // Check if current price is 0 (non-admin staff may only edit color on HP items once price is > 0)
             $currentPrice = ($type === 'hp')
                 ? ($item->selling_price ?: 0)
                 : ($item->product->price ?? ($item->product->selling_price ?? 0));
 
-            if ($currentPrice > 0) {
+            $priceLockedForRestricted = (float) $currentPrice > 0;
+            if ($priceLockedForRestricted && $type !== 'hp') {
                 return response()->json(['message' => 'Anda hanya diizinkan mengisi harga jual yang masih Rp 0'], 403);
             }
+        } else {
+            $priceLockedForRestricted = false;
         }
 
         // 4. Validation
         $rules = [
             'notes' => 'nullable|string',
-            'selling_price' => 'required|numeric|min:0',
+            'selling_price' => $priceLockedForRestricted ? 'nullable|numeric|min:0' : 'required|numeric|min:0',
         ];
 
         if ($type === 'hp') {
@@ -632,9 +635,15 @@ class InventoryController extends Controller
 
         $request->validate($rules);
 
+        if ($priceLockedForRestricted && $type === 'hp' && $request->has('selling_price')) {
+            if (abs((float) $request->selling_price - (float) $currentPrice) > 0.01) {
+                return response()->json(['message' => 'Harga jual sudah terisi; hanya Warna yang dapat diubah.'], 403);
+            }
+        }
+
         // 5. Update Execution
         if ($type === 'hp') {
-            $data = $request->only(['selling_price', 'notes']);
+            $data = $priceLockedForRestricted ? [] : $request->only(['selling_price', 'notes']);
             if ($request->has('color')) {
                 $trimmedColor = preg_replace('/\s+/', ' ', trim((string) $request->input('color')));
                 $data['color'] = $trimmedColor === '' ? null : mb_strtolower((string) $trimmedColor, 'UTF-8');
@@ -642,7 +651,9 @@ class InventoryController extends Controller
             if (!$isRestricted) {
                 $data = array_merge($data, $request->only(['imei', 'storage', 'cost_price', 'status']));
             }
-            $item->update($data);
+            if (!empty($data)) {
+                $item->update($data);
+            }
 
             // Sync updated IMEI to linked exchange transactions (tukar tambah, downgrade, etc.)
             if (!empty($item->imei) && $item->imei !== '-') {

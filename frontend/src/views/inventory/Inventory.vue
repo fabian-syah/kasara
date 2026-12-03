@@ -471,8 +471,13 @@ function canUserEditItem(item) {
   if (['audit', 'leader'].includes(role)) return false;
   const isAdmin = ['super_admin', 'audit', 'owner', 'admin_produk'].some(r => role.includes(r));
   if (isAdmin) return true;
-  
-  // For other staff (Sales, Inventory, etc), only allow editing if price is currently 0
+
+  // For HP items, non-admin staff can always open Edit to set/update Warna (price remains locked if > 0)
+  if (activeTab.value === 'hp' || Boolean(item?.imei)) {
+    return true;
+  }
+
+  // For Non-HP items, only allow editing if price is currently 0
   const price = item.selling_price || item.price || 0;
   return Number(price) === 0;
 }
@@ -480,6 +485,12 @@ function canUserEditItem(item) {
 const isInventoryUser = computed(() => {
   const role = (authStore.userRole || '').toLowerCase();
   return !['super_admin', 'audit', 'owner', 'admin_produk'].some(r => role.includes(r));
+});
+
+const isSellingPriceLocked = computed(() => {
+  if (!isInventoryUser.value || !editingItem.value) return false;
+  const price = Number(editingItem.value.selling_price || editingItem.value.price || 0);
+  return price > 0;
 });
 
 const displayCostPrice = computed({
@@ -1520,7 +1531,7 @@ async function exportInventory() {
               </td>
             </tr>
             <tr v-else v-for="item in filteredInventoryItems" :key="item.id" 
-              v-memo="[item.id, item.status, item.quantity, item.selling_price, item.color, isSelected(item)]"
+              v-memo="[item.id, item.status, item.quantity, item.selling_price, item.color, activeTab, isSelected(item)]"
               @click="toggleSelect(item)"
               class="cursor-pointer transition-colors duration-200 hover:bg-surface-700/30"
               :class="isSelected(item) ? 'bg-primary-500/10' : ''">
@@ -2054,8 +2065,14 @@ async function exportInventory() {
               <label class="block text-xs font-bold text-text-secondary uppercase mb-1">Harga Jual (Rp)</label>
               <div class="relative">
                 <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-text-secondary">Rp</span>
-                <input v-model="displaySellingPrice" type="text" class="input w-full pl-10" placeholder="0" />
+                <input v-model="displaySellingPrice" type="text"
+                  class="input w-full pl-10"
+                  :class="{ 'opacity-50 cursor-not-allowed': isSellingPriceLocked }"
+                  placeholder="0" :disabled="isSellingPriceLocked" />
               </div>
+              <p v-if="isSellingPriceLocked" class="text-[10px] text-amber-400 mt-1">
+                Harga sudah terisi — hanya Warna yang dapat diubah.
+              </p>
             </div>
           </div>
           <div>
