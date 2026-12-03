@@ -462,7 +462,7 @@ const editForm = ref({
   selling_price: 0,
   status: 'available',
   notes: '',
-  transaction_pin: '',
+  password: '',
   inventory_user_id: null
 });
 
@@ -523,7 +523,7 @@ async function openEditModal(item) {
     selling_price: item.selling_price || item.price || 0,
     status: item.status || 'available',
     notes: item.notes || '',
-    transaction_pin: '',
+    password: '',
     inventory_user_id: null
   };
 
@@ -552,8 +552,8 @@ async function saveInventoryUpdate() {
       toast.error("Silakan pilih akun CS terlebih dahulu");
       return;
     }
-    if (isInventoryUser && !editForm.value.transaction_pin) {
-      toast.error("Silakan masukkan PIN Keamanan akun CS yang dipilih");
+    if (!editForm.value.password) {
+      toast.error("Silakan masukkan Password akun CS yang dipilih");
       return;
     }
   }
@@ -2108,17 +2108,17 @@ async function exportInventory() {
           </div>
 
           <div v-if="isInventoryUser">
-            <label class="block text-xs font-bold text-text-secondary uppercase mb-1">PIN Keamanan Akun (Wajib)</label>
-            <input v-model="editForm.transaction_pin" type="password"
-              class="input w-full text-center text-xl font-bold py-4 bg-surface-800 border-emerald-500/20 focus:border-emerald-500" 
-              placeholder="••••••••" />
+            <label for="edit-cs-password" class="block text-xs font-bold text-text-secondary uppercase mb-1">Password Akun CS (Wajib)</label>
+            <input id="edit-cs-password" v-model="editForm.password" type="password" autocomplete="current-password"
+              class="input w-full text-center text-base sm:text-lg font-bold min-h-[44px] py-3 bg-surface-800 border-emerald-500/20 focus:border-emerald-500"
+              placeholder="Masukkan password akun CS" />
             <p class="text-[10px] text-text-secondary mt-2">
-              Gunakan PIN Keamanan dari akun CS yang dipilih di atas.
+              Gunakan password login dari akun CS yang dipilih di atas.
             </p>
           </div>
         </div>
 
-        <div class="p-6 border-t border-surface-800 bg-surface-800/30 flex gap-3">
+        <div class="p-6 border-t border-surface-800 bg-surface-800/30 flex gap-3 shrink-0">
           <button @click="showEditModal = false" class="btn btn-secondary flex-1">Batal</button>
           <button @click="saveInventoryUpdate" :disabled="isSavingUpdate" class="btn btn-primary flex-1 gap-2">
             <Loader2 v-if="isSavingUpdate" :size="18" class="animate-spin" />

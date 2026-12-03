@@ -581,7 +581,7 @@ class InventoryController extends Controller
 
         // 3. Inventory Role Logic
         if ($isRestricted) {
-            // Determine which account's PIN to verify
+            // Determine which account's password to verify
             $targetUser = $user;
             if ($request->inventory_user_id) {
                 $targetUser = User::find($request->inventory_user_id);
@@ -591,28 +591,14 @@ class InventoryController extends Controller
                 }
             }
 
-            // Must have PIN enabled and set
-            if (!$targetUser->pin_enabled || !$targetUser->transaction_pin) {
-                return response()->json(['message' => 'Akun ' . $targetUser->name . ' belum memasang/mengaktifkan PIN.'], 403);
+            if (empty($targetUser->password)) {
+                return response()->json(['message' => 'Akun ' . $targetUser->name . ' belum memasang password.'], 422);
             }
 
-            // Verify PIN
-            if (!$request->pin || !Hash::check($request->pin, $targetUser->transaction_pin)) {
-                return response()->json(['message' => 'PIN Keamanan salah'], 422);
+            $passwordInput = $request->input('password') ?? $request->input('transaction_pin') ?? $request->input('pin');
+            if (!$passwordInput || !Hash::check($passwordInput, $targetUser->password)) {
+                return response()->json(['message' => 'Password akun ' . $targetUser->name . ' salah'], 422);
             }
-
-            // Verify Password using trait removed per new rule
-            /*
-            $verifyRequest = clone $request;
-            if ($request->has('pin')) {
-                $verifyRequest->merge(['password' => $request->pin]);
-            }
-            
-            $passwordError = $this->verifyPin($verifyRequest, $targetUser->id);
-            if ($passwordError) {
-                return response()->json(['message' => 'Verifikasi Kata Sandi gagal.'], 422);
-            }
-            */
 
             // Check if current price is 0
             $currentPrice = ($type === 'hp')
