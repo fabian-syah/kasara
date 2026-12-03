@@ -1386,6 +1386,7 @@ const displayDate = computed(() => {
 // Consolidate all items for display
 const allReceiptItems = computed(() => {
     const list = [];
+    if (!props.transaction) return list;
 
     // 1. Add HP Items
     if (props.transaction.items?.length > 0) {

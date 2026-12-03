@@ -24,6 +24,67 @@ use Laravel\Octane\Facades\Octane;
 
 class AuditController extends Controller
 {
+    private static function fetchExchangeMaps(iterable $rows): array
+    {
+        $ttReceipts = [];
+        $dgReceipts = [];
+
+        foreach ($rows as $row) {
+            $cleanReceipt = strtolower(trim((string) ($row->receipt_id ?? '')));
+            if ($cleanReceipt === '') {
+                continue;
+            }
+            $cat = strtolower(str_replace(' ', '_', (string) ($row->category ?? '')));
+            $notes = strtolower((string) ($row->notes ?? ''));
+            $sa = strtolower((string) ($row->sales_account ?? ''));
+
+            if ($cat === 'tukar_tambah' || str_contains($notes, 'tukar tambah') || str_contains($notes, 'tukar_tambah') || str_contains($sa, 'tukar tambah') || str_contains($sa, 'tukar_tambah')) {
+                $ttReceipts[$cleanReceipt] = $cleanReceipt;
+            }
+            if ($cat === 'downgrade' || str_contains($notes, 'downgrade') || str_contains($sa, 'downgrade')) {
+                $dgReceipts[$cleanReceipt] = $cleanReceipt;
+            }
+        }
+
+        $ttMap = [];
+        if (!empty($ttReceipts)) {
+            foreach (array_chunk(array_values($ttReceipts), 500) as $chunk) {
+                $records = DB::table('tukar_tambahs')
+                    ->whereIn(DB::raw('LOWER(TRIM(receipt_id))'), $chunk)
+                    ->select(
+                        DB::raw('LOWER(TRIM(receipt_id)) as clean_receipt_id'),
+                        DB::raw('COALESCE(SUM(outgoing_price), 0) as outgoing_price'),
+                        DB::raw('COALESCE(SUM(incoming_cost_price), 0) as incoming_cost_price')
+                    )
+                    ->groupBy(DB::raw('LOWER(TRIM(receipt_id))'))
+                    ->get();
+                foreach ($records as $rec) {
+                    $ttMap[$rec->clean_receipt_id] = $rec;
+                }
+            }
+        }
+
+        $dgMap = [];
+        if (!empty($dgReceipts)) {
+            foreach (array_chunk(array_values($dgReceipts), 500) as $chunk) {
+                $records = DB::table('downgrades')
+                    ->whereIn(DB::raw('LOWER(TRIM(receipt_id))'), $chunk)
+                    ->select(
+                        DB::raw('LOWER(TRIM(receipt_id)) as clean_receipt_id'),
+                        DB::raw('COALESCE(SUM(outgoing_price), 0) as outgoing_price'),
+                        DB::raw('COALESCE(SUM(incoming_cost_price), 0) as incoming_cost_price')
+                    )
+                    ->groupBy(DB::raw('LOWER(TRIM(receipt_id))'))
+                    ->get();
+                foreach ($records as $rec) {
+                    $dgMap[$rec->clean_receipt_id] = $rec;
+                }
+            }
+        }
+
+        return ['tt' => $ttMap, 'dg' => $dgMap];
+    }
+
     /**
      * Get aggregated sales data for audit dashboard/reports.
      * Scoped to branches accessible by the user.
@@ -303,66 +364,6 @@ class AuditController extends Controller
             $normalizedSalesCategories = array_unique(array_map(function ($c) {
                 return strtolower(str_replace(' ', '_', $c)); }, $salesCategories));
 
-            $fetchExchangeMaps = static function (iterable $rows): array {
-                $ttReceipts = [];
-                $dgReceipts = [];
-
-                foreach ($rows as $row) {
-                    $cleanReceipt = strtolower(trim((string) ($row->receipt_id ?? '')));
-                    if ($cleanReceipt === '') {
-                        continue;
-                    }
-                    $cat = strtolower(str_replace(' ', '_', (string) ($row->category ?? '')));
-                    $notes = strtolower((string) ($row->notes ?? ''));
-                    $sa = strtolower((string) ($row->sales_account ?? ''));
-
-                    if ($cat === 'tukar_tambah' || str_contains($notes, 'tukar tambah') || str_contains($notes, 'tukar_tambah') || str_contains($sa, 'tukar tambah') || str_contains($sa, 'tukar_tambah')) {
-                        $ttReceipts[$cleanReceipt] = $cleanReceipt;
-                    }
-                    if ($cat === 'downgrade' || str_contains($notes, 'downgrade') || str_contains($sa, 'downgrade')) {
-                        $dgReceipts[$cleanReceipt] = $cleanReceipt;
-                    }
-                }
-
-                $ttMap = [];
-                if (!empty($ttReceipts)) {
-                    foreach (array_chunk(array_values($ttReceipts), 500) as $chunk) {
-                        $records = DB::table('tukar_tambahs')
-                            ->whereIn(DB::raw('LOWER(TRIM(receipt_id))'), $chunk)
-                            ->select(
-                                DB::raw('LOWER(TRIM(receipt_id)) as clean_receipt_id'),
-                                DB::raw('COALESCE(SUM(outgoing_price), 0) as outgoing_price'),
-                                DB::raw('COALESCE(SUM(incoming_cost_price), 0) as incoming_cost_price')
-                            )
-                            ->groupBy(DB::raw('LOWER(TRIM(receipt_id))'))
-                            ->get();
-                        foreach ($records as $rec) {
-                            $ttMap[$rec->clean_receipt_id] = $rec;
-                        }
-                    }
-                }
-
-                $dgMap = [];
-                if (!empty($dgReceipts)) {
-                    foreach (array_chunk(array_values($dgReceipts), 500) as $chunk) {
-                        $records = DB::table('downgrades')
-                            ->whereIn(DB::raw('LOWER(TRIM(receipt_id))'), $chunk)
-                            ->select(
-                                DB::raw('LOWER(TRIM(receipt_id)) as clean_receipt_id'),
-                                DB::raw('COALESCE(SUM(outgoing_price), 0) as outgoing_price'),
-                                DB::raw('COALESCE(SUM(incoming_cost_price), 0) as incoming_cost_price')
-                            )
-                            ->groupBy(DB::raw('LOWER(TRIM(receipt_id))'))
-                            ->get();
-                        foreach ($records as $rec) {
-                            $dgMap[$rec->clean_receipt_id] = $rec;
-                        }
-                    }
-                }
-
-                return ['tt' => $ttMap, 'dg' => $dgMap];
-            };
-
             // Use Octane to run independent queries in parallel
             [$paginatedSales, $brandSalesRaw, $csSalesRaw, $dailyHistoryRaw, $typeStatsRaw, $conditionStatsRaw, $distributorStatsRaw, $soldProducts, $soldDistributors, $reportSummary] = Octane::concurrently([
                 // 1. Paginated Sales Query
@@ -524,7 +525,7 @@ class AuditController extends Controller
                 },
 
                 // 3. CS Sales Stats
-                function () use ($salesCategories, $normalizedSalesCategories, $fetchExchangeMaps, $startDate, $endDate, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $isAnalist) {
+                function () use ($salesCategories, $normalizedSalesCategories, $startDate, $endDate, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $isAnalist) {
                     $baseQuery = DB::table('stock_outs')
                         ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
                         ->whereNull('stock_outs.deleted_at');
@@ -725,7 +726,7 @@ class AuditController extends Controller
                             'stock_outs.sales_account'
                         )->get();
 
-                    $exchangeMaps = $fetchExchangeMaps($transactions);
+                    $exchangeMaps = self::fetchExchangeMaps($transactions);
                     $ttMap = $exchangeMaps['tt'];
                     $dgMap = $exchangeMaps['dg'];
 
@@ -881,7 +882,7 @@ class AuditController extends Controller
                 },
 
                 // 4. Daily History
-                function () use ($startDate, $endDate, $salesCategories, $fetchExchangeMaps, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedLocationType, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $isAnalist) {
+                function () use ($startDate, $endDate, $salesCategories, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedLocationType, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $isAnalist) {
                     $startTS = $startDate . ' 05:00:00';
                     $endTS = date('Y-m-d', strtotime($endDate . ' +1 day')) . ' 04:59:59';
 
@@ -965,7 +966,7 @@ class AuditController extends Controller
                         'stock_outs.sales_account'
                     )->get();
 
-                    $exchangeMaps = $fetchExchangeMaps($transactions);
+                    $exchangeMaps = self::fetchExchangeMaps($transactions);
                     $ttMap = $exchangeMaps['tt'];
                     $dgMap = $exchangeMaps['dg'];
 
@@ -1346,7 +1347,7 @@ class AuditController extends Controller
                 },
 
                 // 10. Unified Report Summary
-                function () use ($salesCategories, $fetchExchangeMaps, $startDate, $endDate, $stockStartDate, $stockEndDate, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $requestedLocationType, $paymentMethods, $distributors, $isUnrestricted, $isAnalist, $isSuperAdmin, $currentRoles, $isInventoryRole, $userId, $userName) {
+                function () use ($salesCategories, $startDate, $endDate, $stockStartDate, $stockEndDate, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $requestedLocationType, $paymentMethods, $distributors, $isUnrestricted, $isAnalist, $isSuperAdmin, $currentRoles, $isInventoryRole, $userId, $userName) {
                     try {
                         $allowedGlobalRoles = ['super_admin', 'analist', 'analis', 'owner', 'Owner', 'pimpinan', 'management', 'developer', 'pimpinan_pusat', 'audit'];
                         $isGlobalUnrestricted = !empty(array_intersect($allowedGlobalRoles, $currentRoles));
@@ -1550,7 +1551,7 @@ class AuditController extends Controller
                             )
                             ->get();
 
-                        $exchangeMaps = $fetchExchangeMaps($rawStats);
+                        $exchangeMaps = self::fetchExchangeMaps($rawStats);
                         $ttMap = $exchangeMaps['tt'];
                         $dgMap = $exchangeMaps['dg'];
 
