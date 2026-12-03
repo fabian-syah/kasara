@@ -20,14 +20,23 @@ return new class extends Migration {
 
             $now = now();
             $defaultColors = [
-                'hitam', 'putih', 'merah', 'biru', 'hijau', 'kuning', 'ungu', 'pink',
-                'abu-abu', 'silver', 'gold', 'rose gold', 'oren', 'cokelat', 'cream',
-                'midnight', 'starlight', 'graphite', 'space black', 'space gray',
-                'pacific blue', 'sierra blue', 'alpine green', 'deep purple',
-                'natural titanium', 'black titanium', 'white titanium', 'desert titanium', 'blue titanium',
-                'ultramarine', 'teal', 'lavender', 'mint', 'coral',
-                'phantom black', 'icy blue', 'awesome navy', 'awesome iceblue', 'awesome lilac', 'awesome lemon',
-                'titanium gray', 'titanium black', 'titanium violet', 'titanium yellow',
+                'hitam',
+                'putih',
+                'merah',
+                'jingga',
+                'kuning',
+                'hijau',
+                'biru',
+                'nila',
+                'ungu',
+                'pink',
+                'gold',
+                'rose gold',
+                'silver',
+                'cokelat',
+                'abu abu',
+                'orange',
+                'toska',
             ];
 
             $rows = array_map(fn($name) => [
