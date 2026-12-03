@@ -1133,23 +1133,61 @@ const removeExcessItem = (index) => {
     excessItems.value.splice(index, 1);
 };
 
+// Image Compression Helper (prevents 413 Payload Too Large from multi-MB mobile/iPad photos)
+const compressImageToDataUrl = (source, maxDim = 1280, quality = 0.72) => {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+                if (width >= height) {
+                    height = Math.round((height * maxDim) / width);
+                    width = maxDim;
+                } else {
+                    width = Math.round((width * maxDim) / height);
+                    height = maxDim;
+                }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+                resolve(typeof source === 'string' ? source : null);
+                return;
+            }
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.onerror = () => resolve(typeof source === 'string' ? source : null);
+
+        if (typeof source === 'string') {
+            img.src = source;
+        } else {
+            const reader = new FileReader();
+            reader.onload = (ev) => { img.src = ev.target.result; };
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(source);
+        }
+    });
+};
+
 // Photo Upload Handling
-const handlePhotoSelect = (e) => {
+const handlePhotoSelect = async (e) => {
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
 
-    files.forEach(file => {
+    for (const file of files) {
         if (!file.type.startsWith('image/')) {
             toast.warning('Hanya file gambar yang diperbolehkan.');
-            return;
+            continue;
         }
-
-        const reader = new FileReader();
-        reader.onload = (event) => {
-            photoPreviews.value.push(event.target.result);
-        };
-        reader.readAsDataURL(file);
-    });
+        const compressed = await compressImageToDataUrl(file);
+        if (compressed) {
+            photoPreviews.value.push(compressed);
+        }
+    }
+    e.target.value = '';
 };
 
 const removePhoto = (index) => {
@@ -1198,6 +1236,16 @@ const handleVerifyAndSubmit = async () => {
 const submitOpname = async () => {
     submitting.value = true;
     try {
+        // Compress any oversized draft data-URL photos before submitting
+        const optimizedPhotos = await Promise.all(
+            (photoPreviews.value || []).map(async (p) => {
+                if (typeof p === 'string' && p.startsWith('data:image/') && p.length > 450000) {
+                    return (await compressImageToDataUrl(p)) || p;
+                }
+                return p;
+            })
+        );
+
         const payload = {
             branch_id: Number(selectedBranchId.value),
             cs_user_id: Number(selectedCsUserId.value),
@@ -1206,7 +1254,6 @@ const submitOpname = async () => {
             brand: selectedBrands.value.length > 0 ? selectedBrands.value.join(', ') : null,
             product_type: selectedProductNames.value.length > 0 ? (selectedProductNames.value.length === (filteredAvailableTypes.value || []).length ? 'Semua Tipe' : selectedProductNames.value.join(', ')) : (selectedProductName.value ? String(selectedProductName.value) : null),
             items: pendingItems.value.map(it => ({
-                ...it,
                 product_id: it.product_id ? Number(it.product_id) : null,
                 product_detail_id: it.product_detail_id ? Number(it.product_detail_id) : null,
                 product_name: it.product_name !== null && it.product_name !== undefined ? String(it.product_name) : null,
@@ -1216,17 +1263,18 @@ const submitOpname = async () => {
                 imei: it.imei !== null && it.imei !== undefined ? String(it.imei) : null,
                 system_qty: Number(it.system_qty) || 0,
                 physical_qty: Number(it.physical_qty) || 0,
-                is_present: Boolean(it.is_present)
+                is_present: Boolean(it.is_present),
+                notes: it.notes ? String(it.notes) : null
             })),
             excess_items: excessItems.value,
-            photos: photoPreviews.value,
+            photos: optimizedPhotos,
             notes: generalNotes.value,
             password: csPassword.value || undefined,
             is_re_opname: isReOpnameMode.value,
             replace_opname_id: reOpnameId.value || undefined,
         };
 
-        const res = await axios.post('/inventory/opname/submit', payload);
+        const res = await axios.post('/inventory/opname/submit', payload, { timeout: 120000 });
 
         if (res.data.success) {
             const wasReOpname = isReOpnameMode.value;
@@ -1240,7 +1288,16 @@ const submitOpname = async () => {
         }
     } catch (err) {
         console.error('Error submitting stock opname:', err);
-        const errMsg = err.response?.data?.message || 'Gagal menyimpan stok opname.';
+        let errMsg = err.response?.data?.message;
+        if (!errMsg) {
+            if (err.response?.status === 413) {
+                errMsg = 'Ukuran foto atau data terlalu besar. Kurangi jumlah foto lalu coba lagi.';
+            } else if (err.code === 'ECONNABORTED') {
+                errMsg = 'Waktu pengiriman habis (timeout). Silakan coba simpan ulang.';
+            } else {
+                errMsg = 'Gagal menyimpan stok opname.';
+            }
+        }
         toast.error(errMsg);
         if (isStoreAccount.value && (errMsg.toLowerCase().includes('password') || errMsg.toLowerCase().includes('sandi') || errMsg.toLowerCase().includes('verifikasi'))) {
             passwordVerified.value = false;

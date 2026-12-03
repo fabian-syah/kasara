@@ -1209,11 +1209,14 @@ class StockOpnameController extends Controller
                 $stockOpname = StockOpname::create($recordData);
             }
 
-            // Insert Items
+            // Batch insert items in chunks to avoid N+1 query timeouts on large SO (1000+ items)
+            $now = now();
+            $insertRows = [];
             foreach ($itemsData as $item) {
                 if ($method === 'by_imei') {
                     $isPresent = (bool)($item['is_present'] ?? true);
-                    $stockOpname->items()->create([
+                    $insertRows[] = [
+                        'stock_opname_id' => $stockOpname->id,
                         'product_id' => $item['product_id'] ?? null,
                         'product_detail_id' => $item['product_detail_id'] ?? null,
                         'brand' => isset($item['brand']) ? (string)$item['brand'] : $brandVal,
@@ -1226,13 +1229,16 @@ class StockOpnameController extends Controller
                         'difference' => $isPresent ? 0 : -1,
                         'is_present' => $isPresent,
                         'notes' => isset($item['notes']) ? (string)$item['notes'] : null,
-                    ]);
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
                 } else {
                     $sysQty = (int)($item['system_qty'] ?? 0);
                     $physQty = (int)($item['physical_qty'] ?? 0);
                     $diff = $physQty - $sysQty;
 
-                    $stockOpname->items()->create([
+                    $insertRows[] = [
+                        'stock_opname_id' => $stockOpname->id,
                         'product_id' => $item['product_id'] ?? null,
                         'product_detail_id' => null,
                         'brand' => isset($item['brand']) ? (string)$item['brand'] : $brandVal,
@@ -1245,8 +1251,14 @@ class StockOpnameController extends Controller
                         'difference' => $diff,
                         'is_present' => ($diff >= 0),
                         'notes' => isset($item['notes']) ? (string)$item['notes'] : null,
-                    ]);
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
                 }
+            }
+
+            foreach (array_chunk($insertRows, 500) as $chunk) {
+                StockOpnameItem::insert($chunk);
             }
 
             // Insert Excess Items (Barang Lebih)
@@ -1283,7 +1295,7 @@ class StockOpnameController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Stok Opname berhasil disimpan.',
-                'data' => $stockOpname->load(['branch', 'csUser', 'items', 'excessItems']),
+                'data' => $stockOpname->load(['branch', 'csUser']),
             ], 201);
         } catch (\Throwable $e) {
             DB::rollBack();
