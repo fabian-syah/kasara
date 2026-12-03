@@ -374,6 +374,8 @@ class StockOpnameController extends Controller
 
         if (Schema::hasTable('stock_opnames') && Schema::hasTable('stock_opname_items')) {
             $todayOpnameQuery = StockOpname::where('branch_id', $branchId)
+                ->where('category_type', $categoryType)
+                ->where('method', $method)
                 ->whereBetween('created_at', [$cycle['start'], $cycle['end']]);
 
             $hasExecutorRole = Schema::hasColumn('stock_opnames', 'executor_role');
@@ -956,9 +958,11 @@ class StockOpnameController extends Controller
 
         $userRoleScope = self::getUserRoleScope($user);
 
-        // Prevent redundant submission if already audited in current 05:00 AM cycle within the SAME role scope
+        // Prevent redundant submission if already audited in current 05:00 AM cycle within the SAME role scope, category & method
         $cycle = self::getLogicalCycleRange();
         $todayOpnameQuery = StockOpname::where('branch_id', $request->branch_id)
+            ->where('category_type', $request->category_type)
+            ->where('method', $request->method)
             ->whereBetween('created_at', [$cycle['start'], $cycle['end']]);
 
         $hasExecutorRole = Schema::hasColumn('stock_opnames', 'executor_role');
