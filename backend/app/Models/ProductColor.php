@@ -11,9 +11,6 @@ class ProductColor extends Model
 
     protected $fillable = [
         'product_type_id',
-        'condition',
-        'ram',
-        'storage',
         'color',
     ];
 

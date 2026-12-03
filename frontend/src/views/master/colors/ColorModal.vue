@@ -1,43 +1,42 @@
 <script setup>
 import { ref, computed, watch } from 'vue';
-import { productColors as colorsApi, brands as brandsApi, productTypes as typesApi } from '../../../api/axios';
-import { X, Save, Loader2, Palette } from 'lucide-vue-next';
+import {
+    productColors as colorsApi,
+    masterColors as masterColorsApi,
+    brands as brandsApi,
+    productTypes as typesApi,
+} from '../../../api/axios';
+import { X, Save, Loader2, Palette, Plus, Search } from 'lucide-vue-next';
 import { useToast } from '../../../composables/useToast';
 import { useEscapeKey } from '../../../composables/useEscapeKey';
 
 const props = defineProps({
     show: Boolean,
-    colorItem: Object,
+    colorGroup: Object,
 });
 
-const emit = defineEmits(['close', 'saved']);
+const emit = defineEmits(['close', 'saved', 'masterUpdated']);
 const toast = useToast();
 
 const isSaving = ref(false);
 const isLoadingMeta = ref(false);
+const isLoadingTypeColors = ref(false);
+
 const brands = ref([]);
 const types = ref([]);
+const masterColorOptions = ref([]);
 
 const selectedBrandId = ref('');
-const selectedCapacity = ref('');
+const selectedTypeId = ref('');
+const selectedColors = ref([]);
+const colorSearchQuery = ref('');
 
-const form = ref({
-    product_type_id: '',
-    condition: 'new',
-    ram: '',
-    storage: '',
-    color: '',
-});
+// Inline quick-add form for new preset colors inside the modal
+const showQuickAdd = ref(false);
+const quickAddText = ref('');
+const isSavingQuickAdd = ref(false);
 
 const isImeiCategory = (cat) => ['imei', 'HP / Gadget'].includes(cat);
-
-const isAppleBrand = computed(() => {
-    if (Number(selectedBrandId.value) === 1) return true;
-    const brand = brands.value.find(b => Number(b.id) === Number(selectedBrandId.value));
-    if (!brand) return false;
-    const lower = (brand.name || '').toLowerCase();
-    return lower.includes('apple') || lower.includes('iphone');
-});
 
 const imeiTypes = computed(() => types.value.filter(t => isImeiCategory(t.category)));
 
@@ -55,151 +54,138 @@ const filteredTypes = computed(() => {
         .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base', numeric: true }));
 });
 
-const selectedTypeObj = computed(() => {
-    if (!form.value.product_type_id) return null;
-    return types.value.find(t => Number(t.id) === Number(form.value.product_type_id)) || null;
+const availableChips = computed(() => {
+    const map = new Map();
+    masterColorOptions.value.forEach(item => {
+        const clean = normalizeColor(item.name);
+        if (clean) map.set(clean, clean);
+    });
+    // Include any color already assigned to the product even if deleted from master_colors later
+    selectedColors.value.forEach(c => {
+        const clean = normalizeColor(c);
+        if (clean && !map.has(clean)) map.set(clean, clean);
+    });
+
+    const q = normalizeColor(colorSearchQuery.value);
+    const list = Array.from(map.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    return q ? list.filter(name => name.includes(q)) : list;
 });
 
-function buildCapacityOptions(typeObj) {
-    if (!typeObj) return [];
-    const options = new Set();
-    const rawRam = (typeObj.ram || '').trim();
-    const rawStorage = (typeObj.storage || '').trim();
-    const combinedRaw = `${rawRam} ${rawStorage}`.trim();
-    const pairRegex = /(\d+\s*(?:TB|GB|MB)?)\s*[\/-]\s*(\d+\s*(?:TB|GB|MB)?)/gi;
-    const pairMatches = combinedRaw.match(pairRegex);
+const parsedQuickAddPreview = computed(() => {
+    const unique = new Set();
+    quickAddText.value.split(',').forEach(part => {
+        const clean = normalizeColor(part);
+        if (clean) unique.add(clean);
+    });
+    return Array.from(unique);
+});
 
-    if (pairMatches && pairMatches.length > 0) {
-        pairMatches.forEach(pair => {
-            const parts = pair.split(/[\/-]/);
-            const r = parts[0].trim();
-            const s = parts[1].trim();
-            if (isAppleBrand.value || r === '1') {
-                options.add(s);
-            } else {
-                options.add(`${r}/${s}`);
-            }
-        });
-    } else {
-        const rams = rawRam
-            ? rawRam.split(',').map(v => v.trim()).filter(Boolean)
-            : [];
-        const storages = rawStorage
-            ? rawStorage.split(',').map(v => v.trim()).filter(Boolean)
-            : [];
-
-        if (rams.length > 0 && storages.length > 0) {
-            rams.forEach(r => {
-                storages.forEach(s => {
-                    if (isAppleBrand.value || r === '1') {
-                        options.add(s);
-                    } else {
-                        options.add(`${r}/${s}`);
-                    }
-                });
-            });
-        } else if (storages.length > 0) {
-            storages.forEach(s => options.add(s));
-        } else if (rams.length > 0) {
-            rams.forEach(r => options.add(r));
-        }
-    }
-
-    return Array.from(options).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+function normalizeColor(val) {
+    return String(val || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-const combinedCapacityOptions = computed(() => {
-    const opts = buildCapacityOptions(selectedTypeObj.value);
-    if (selectedCapacity.value && !opts.includes(selectedCapacity.value)) {
-        return [selectedCapacity.value, ...opts];
-    }
-    return opts;
-});
-
 async function fetchMetadata() {
-    if (brands.value.length > 0 && types.value.length > 0) return;
     isLoadingMeta.value = true;
     try {
-        const [brandRes, typeRes] = await Promise.all([
-            brandsApi.list(),
-            typesApi.list(),
+        const [brandRes, typeRes, masterRes] = await Promise.all([
+            brands.value.length > 0 ? Promise.resolve(null) : brandsApi.list(),
+            types.value.length > 0 ? Promise.resolve(null) : typesApi.list(),
+            masterColorsApi.list(),
         ]);
-        brands.value = brandRes.data.data || brandRes.data || [];
-        types.value = typeRes.data.data || typeRes.data || [];
+        if (brandRes) brands.value = brandRes.data.data || brandRes.data || [];
+        if (typeRes) types.value = typeRes.data.data || typeRes.data || [];
+        masterColorOptions.value = masterRes.data?.data || [];
     } catch (e) {
-        toast.error('Gagal memuat data brand & tipe produk');
+        toast.error('Gagal memuat data brand, tipe produk, atau pilihan warna');
     } finally {
         isLoadingMeta.value = false;
     }
 }
 
-function syncFromProps() {
-    if (props.colorItem) {
-        const item = props.colorItem;
-        selectedBrandId.value = item.product_type?.brand_id || item.product_type?.brand?.id || '';
-        form.value = {
-            product_type_id: item.product_type_id || '',
-            condition: item.condition || 'new',
-            ram: item.ram || '',
-            storage: item.storage || '',
-            color: item.color || '',
-        };
-        const capParts = [item.ram, item.storage].filter(Boolean);
-        selectedCapacity.value = capParts.join('/');
-    } else {
-        selectedBrandId.value = '';
-        selectedCapacity.value = '';
-        form.value = {
-            product_type_id: '',
-            condition: 'new',
-            ram: '',
-            storage: '',
-            color: '',
-        };
+async function loadExistingColorsForType(typeId) {
+    if (!typeId) {
+        selectedColors.value = [];
+        return;
+    }
+    isLoadingTypeColors.value = true;
+    try {
+        const res = await colorsApi.list({ product_type_id: typeId });
+        const rows = res.data?.data || [];
+        const unique = new Set();
+        rows.forEach(r => {
+            const clean = normalizeColor(r.color);
+            if (clean) unique.add(clean);
+        });
+        selectedColors.value = Array.from(unique);
+    } catch (e) {
+        console.error(e);
+    } finally {
+        isLoadingTypeColors.value = false;
     }
 }
 
 watch(() => props.show, async (isOpen) => {
-    if (isOpen) {
-        await fetchMetadata();
-        syncFromProps();
+    if (!isOpen) return;
+    colorSearchQuery.value = '';
+    showQuickAdd.value = false;
+    quickAddText.value = '';
+    await fetchMetadata();
+
+    if (props.colorGroup?.product_type_id) {
+        selectedBrandId.value = props.colorGroup.brand_id || '';
+        selectedTypeId.value = props.colorGroup.product_type_id;
+        selectedColors.value = Array.isArray(props.colorGroup.colors)
+            ? Array.from(new Set(props.colorGroup.colors.map(normalizeColor).filter(Boolean)))
+            : [];
+    } else {
+        selectedBrandId.value = '';
+        selectedTypeId.value = '';
+        selectedColors.value = [];
     }
 }, { immediate: true });
 
 function handleBrandChange() {
-    form.value.product_type_id = '';
-    selectedCapacity.value = '';
-    form.value.ram = '';
-    form.value.storage = '';
-    if (!isAppleBrand.value && form.value.condition === 'ex_ibox') {
-        form.value.condition = 'new';
-    }
+    selectedTypeId.value = '';
+    selectedColors.value = [];
 }
 
 function handleTypeChange() {
-    selectedCapacity.value = '';
-    form.value.ram = '';
-    form.value.storage = '';
-    const opts = combinedCapacityOptions.value;
-    if (opts.length === 1) {
-        selectedCapacity.value = opts[0];
-        handleCapacityChange();
+    loadExistingColorsForType(selectedTypeId.value);
+}
+
+function toggleColor(colorName) {
+    const clean = normalizeColor(colorName);
+    if (!clean) return;
+    if (selectedColors.value.includes(clean)) {
+        selectedColors.value = selectedColors.value.filter(c => c !== clean);
+    } else {
+        selectedColors.value = [...selectedColors.value, clean];
     }
 }
 
-function handleCapacityChange() {
-    if (!selectedCapacity.value) {
-        form.value.ram = '';
-        form.value.storage = '';
+async function saveQuickAddColors() {
+    const items = parsedQuickAddPreview.value;
+    if (items.length === 0) {
+        toast.error('Masukkan minimal satu nama warna (pisahkan dengan koma)');
         return;
     }
-    if (selectedCapacity.value.includes('/')) {
-        const [ram, storage] = selectedCapacity.value.split('/');
-        form.value.ram = (ram || '').trim();
-        form.value.storage = (storage || '').trim();
-    } else {
-        form.value.ram = '';
-        form.value.storage = selectedCapacity.value.trim();
+    isSavingQuickAdd.value = true;
+    try {
+        const res = await masterColorsApi.create(quickAddText.value);
+        masterColorOptions.value = res.data?.data || [];
+        // Automatically select the newly added/normalized colors for the current product
+        const merged = new Set(selectedColors.value);
+        items.forEach(c => merged.add(c));
+        selectedColors.value = Array.from(merged);
+
+        quickAddText.value = '';
+        showQuickAdd.value = false;
+        toast.success(res.data?.message || 'Pilihan warna ditambahkan');
+        emit('masterUpdated', masterColorOptions.value);
+    } catch (error) {
+        toast.error(error.response?.data?.message || 'Gagal menambahkan pilihan warna');
+    } finally {
+        isSavingQuickAdd.value = false;
     }
 }
 
@@ -208,41 +194,26 @@ async function save() {
         toast.error('Silakan pilih Brand terlebih dahulu');
         return;
     }
-    if (!form.value.product_type_id) {
+    if (!selectedTypeId.value) {
         toast.error('Silakan pilih Tipe Produk terlebih dahulu');
         return;
     }
-    if (combinedCapacityOptions.value.length > 0 && !selectedCapacity.value) {
-        toast.error('Silakan pilih Kapasitas (RAM / Storage)');
-        return;
-    }
-    const cleanColor = (form.value.color || '').trim();
-    if (!cleanColor) {
-        toast.error('Nama Warna wajib diisi');
+    if (selectedColors.value.length === 0) {
+        toast.error('Pilih minimal satu warna terlebih dahulu');
         return;
     }
 
     isSaving.value = true;
     try {
-        const payload = {
-            product_type_id: Number(form.value.product_type_id),
-            condition: form.value.condition,
-            ram: form.value.ram || null,
-            storage: form.value.storage || null,
-            color: cleanColor,
-        };
-
-        if (props.colorItem?.id) {
-            await colorsApi.update(props.colorItem.id, payload);
-            toast.success('Warna berhasil diperbarui');
-        } else {
-            await colorsApi.create(payload);
-            toast.success('Warna berhasil ditambahkan');
-        }
+        await colorsApi.create({
+            product_type_id: Number(selectedTypeId.value),
+            colors: selectedColors.value,
+            sync: true,
+        });
+        toast.success('Warna produk berhasil disimpan');
         emit('saved');
     } catch (error) {
-        const msg = error.response?.data?.message || 'Gagal menyimpan warna';
-        toast.error(msg);
+        toast.error(error.response?.data?.message || 'Gagal menyimpan warna');
     } finally {
         isSaving.value = false;
     }
@@ -269,9 +240,9 @@ useEscapeKey(() => {
                         </div>
                         <div class="min-w-0">
                             <h2 id="color-modal-title" class="text-base sm:text-lg font-bold text-text-primary truncate">
-                                {{ colorItem ? 'Edit Warna' : 'Tambah Warna' }}
+                                {{ colorGroup ? 'Edit Warna Produk' : 'Tambah Warna' }}
                             </h2>
-                            <p class="text-xs text-text-secondary truncate">Khusus tipe produk IMEI / HP</p>
+                            <p class="text-xs text-text-secondary truncate">Pilih Brand, Tipe Produk (IMEI), lalu klik warna</p>
                         </div>
                     </div>
                     <button type="button" @click="emit('close')" :disabled="isSaving"
@@ -285,7 +256,7 @@ useEscapeKey(() => {
                 <form @submit.prevent="save" class="p-5 space-y-4 overflow-y-auto custom-scrollbar">
                     <div v-if="isLoadingMeta" class="py-8 flex items-center justify-center gap-2 text-text-secondary text-sm">
                         <Loader2 :size="18" class="animate-spin text-primary-500" />
-                        <span>Memuat data tipe produk...</span>
+                        <span>Memuat data tipe produk &amp; daftar warna...</span>
                     </div>
 
                     <template v-else>
@@ -296,7 +267,8 @@ useEscapeKey(() => {
                                     Brand <span class="text-red-500">*</span>
                                 </label>
                                 <select id="color-brand" v-model="selectedBrandId" @change="handleBrandChange"
-                                    class="w-full bg-surface-900 border border-surface-700 rounded-xl px-3.5 min-h-[44px] text-sm text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus:border-primary-500">
+                                    :disabled="!!colorGroup"
+                                    class="w-full bg-surface-900 border border-surface-700 rounded-xl px-3.5 min-h-[44px] text-sm text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus:border-primary-500 disabled:opacity-60 disabled:cursor-not-allowed">
                                     <option value="">-- Pilih Brand --</option>
                                     <option v-for="b in filteredBrands" :key="b.id" :value="b.id">
                                         {{ b.name }}
@@ -308,9 +280,9 @@ useEscapeKey(() => {
                                 <label for="color-type" class="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
                                     Tipe Produk <span class="text-red-500">*</span>
                                 </label>
-                                <select id="color-type" v-model="form.product_type_id" @change="handleTypeChange"
-                                    :disabled="!selectedBrandId"
-                                    class="w-full bg-surface-900 border border-surface-700 rounded-xl px-3.5 min-h-[44px] text-sm text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus:border-primary-500 disabled:opacity-50 disabled:cursor-not-allowed">
+                                <select id="color-type" v-model="selectedTypeId" @change="handleTypeChange"
+                                    :disabled="!selectedBrandId || !!colorGroup"
+                                    class="w-full bg-surface-900 border border-surface-700 rounded-xl px-3.5 min-h-[44px] text-sm text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus:border-primary-500 disabled:opacity-60 disabled:cursor-not-allowed">
                                     <option value="">-- Pilih Tipe --</option>
                                     <option v-for="t in filteredTypes" :key="t.id" :value="t.id">
                                         {{ t.name }}
@@ -319,62 +291,79 @@ useEscapeKey(() => {
                             </div>
                         </div>
 
-                        <!-- Kapasitas (RAM / Storage) -->
-                        <div>
-                            <label for="color-capacity" class="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-                                RAM / Kapasitas <span v-if="combinedCapacityOptions.length > 0" class="text-red-500">*</span>
-                            </label>
-                            <select id="color-capacity" v-model="selectedCapacity" @change="handleCapacityChange"
-                                :disabled="!form.product_type_id"
-                                class="w-full bg-surface-900 border border-surface-700 rounded-xl px-3.5 min-h-[44px] text-sm text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus:border-primary-500 disabled:opacity-50 disabled:cursor-not-allowed">
-                                <option value="">-- Pilih RAM / Storage --</option>
-                                <option v-for="cap in combinedCapacityOptions" :key="cap" :value="cap">
-                                    {{ cap }}
-                                </option>
-                            </select>
-                            <p v-if="form.product_type_id && combinedCapacityOptions.length === 0" class="text-xs text-text-secondary mt-1">
-                                Tipe ini belum memiliki opsi kapasitas; akan disimpan tanpa kapasitas spesifik.
-                            </p>
-                        </div>
-
-                        <!-- Kondisi -->
-                        <div>
-                            <span class="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-                                Kondisi <span class="text-red-500">*</span>
-                            </span>
-                            <div class="grid gap-2" :class="isAppleBrand ? 'grid-cols-3' : 'grid-cols-2'">
-                                <button type="button" @click="form.condition = 'new'"
-                                    class="min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-bold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-                                    :class="form.condition === 'new'
-                                        ? 'bg-emerald-600/20 border-emerald-500 text-emerald-400'
-                                        : 'bg-surface-900 border-surface-700 text-text-secondary hover:bg-surface-700'">
-                                    BARU
-                                </button>
-                                <button type="button" @click="form.condition = 'second'"
-                                    class="min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-bold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-                                    :class="form.condition === 'second'
-                                        ? 'bg-amber-500/20 border-amber-500 text-amber-400'
-                                        : 'bg-surface-900 border-surface-700 text-text-secondary hover:bg-surface-700'">
-                                    BEKAS
-                                </button>
-                                <button v-if="isAppleBrand" type="button" @click="form.condition = 'ex_ibox'"
-                                    class="min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-bold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-                                    :class="form.condition === 'ex_ibox'
-                                        ? 'bg-purple-500/20 border-purple-500 text-purple-400'
-                                        : 'bg-surface-900 border-surface-700 text-text-secondary hover:bg-surface-700'">
-                                    EX iBOX
+                        <!-- Color Chip Selector (like TypeModal capacity selector) -->
+                        <div class="space-y-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="block text-xs font-semibold text-text-secondary uppercase tracking-wider">
+                                    Pilih Warna <span class="text-red-500">*</span>
+                                </span>
+                                <button type="button" @click="showQuickAdd = !showQuickAdd"
+                                    class="inline-flex items-center gap-1 text-xs font-semibold text-primary-400 hover:text-primary-300 transition-colors">
+                                    <Plus :size="14" />
+                                    <span>{{ showQuickAdd ? 'Tutup Form Warna Baru' : 'Tambah Pilihan Warna' }}</span>
                                 </button>
                             </div>
-                        </div>
 
-                        <!-- Warna (Text Input) -->
-                        <div>
-                            <label for="color-name" class="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-                                Warna <span class="text-red-500">*</span>
-                            </label>
-                            <input id="color-name" v-model="form.color" type="text" maxlength="100"
-                                placeholder="Ketik warna, contoh: Midnight, Natural Titanium, Black"
-                                class="w-full bg-surface-900 border border-surface-700 rounded-xl px-4 min-h-[44px] text-sm text-text-primary placeholder:text-surface-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus:border-primary-500" />
+                            <!-- Inline Quick-Add New Preset Colors -->
+                            <div v-if="showQuickAdd" class="p-3.5 rounded-xl bg-surface-900 border border-primary-500/30 space-y-2.5">
+                                <label for="quick-add-colors" class="block text-[11px] font-semibold text-text-secondary uppercase">
+                                    Ketik warna baru (pisahkan pakai koma)
+                                </label>
+                                <div class="flex flex-col sm:flex-row gap-2">
+                                    <input id="quick-add-colors" v-model="quickAddText" type="text"
+                                        placeholder="Contoh: hitam, putih, pink"
+                                        @keydown.enter.prevent="saveQuickAddColors"
+                                        class="flex-1 bg-surface-800 border border-surface-700 rounded-xl px-3 min-h-[40px] text-sm text-text-primary placeholder:text-surface-500 focus:outline-none focus:border-primary-500" />
+                                    <button type="button" @click="saveQuickAddColors"
+                                        :disabled="isSavingQuickAdd || parsedQuickAddPreview.length === 0"
+                                        class="min-h-[40px] px-4 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0">
+                                        <Loader2 v-if="isSavingQuickAdd" :size="14" class="animate-spin" />
+                                        <Plus v-else :size="14" />
+                                        <span>Simpan Pilihan</span>
+                                    </button>
+                                </div>
+                                <div v-if="parsedQuickAddPreview.length > 0" class="flex flex-wrap items-center gap-1.5">
+                                    <span class="text-[11px] text-text-secondary">Preview:</span>
+                                    <span v-for="c in parsedQuickAddPreview" :key="c"
+                                        class="px-2 py-0.5 rounded bg-primary-500/15 text-primary-300 text-[11px] font-medium">
+                                        {{ c }}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <!-- Search within color chips -->
+                            <div class="relative">
+                                <Search class="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary pointer-events-none" :size="15" />
+                                <label for="color-chip-filter" class="sr-only">Cari pilihan warna</label>
+                                <input id="color-chip-filter" v-model="colorSearchQuery" type="text"
+                                    placeholder="Cari pilihan warna..."
+                                    class="w-full bg-surface-900 border border-surface-700 rounded-xl pl-9 pr-3 min-h-[38px] text-xs text-text-primary placeholder:text-surface-500 focus:outline-none focus:border-primary-500" />
+                            </div>
+
+                            <!-- Chips Grid -->
+                            <div v-if="isLoadingTypeColors" class="py-4 flex items-center justify-center gap-2 text-xs text-text-secondary">
+                                <Loader2 :size="15" class="animate-spin text-primary-500" />
+                                <span>Memuat warna yang sudah terpasang...</span>
+                            </div>
+
+                            <div v-else class="flex flex-wrap gap-2 max-h-[210px] overflow-y-auto pr-1 custom-scrollbar">
+                                <button v-for="colorName in availableChips" :key="colorName" type="button"
+                                    @click="toggleColor(colorName)"
+                                    class="px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                                    :class="selectedColors.includes(colorName)
+                                        ? 'bg-primary-600 border-primary-500 text-white'
+                                        : 'bg-surface-900 border-surface-700 text-text-secondary hover:border-surface-500 hover:text-text-primary'">
+                                    {{ colorName }}
+                                </button>
+                                <div v-if="availableChips.length === 0" class="w-full py-4 text-center text-xs text-text-secondary">
+                                    Warna tidak ditemukan. Klik "+ Tambah Pilihan Warna" untuk menambahkan.
+                                </div>
+                            </div>
+
+                            <!-- Selected Summary -->
+                            <div v-if="selectedColors.length > 0" class="text-xs text-emerald-400">
+                                Terpilih ({{ selectedColors.length }}): {{ selectedColors.join(', ') }}
+                            </div>
                         </div>
                     </template>
 
@@ -388,7 +377,7 @@ useEscapeKey(() => {
                             class="w-full sm:w-auto min-h-[44px] px-5 bg-primary-600 hover:bg-primary-500 text-white rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400">
                             <Loader2 v-if="isSaving" :size="16" class="animate-spin" />
                             <Save v-else :size="16" />
-                            <span>{{ isSaving ? 'Menyimpan...' : (colorItem ? 'Simpan Perubahan' : 'Simpan Warna') }}</span>
+                            <span>{{ isSaving ? 'Menyimpan...' : 'Simpan Warna' }}</span>
                         </button>
                     </div>
                 </form>

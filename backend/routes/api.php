@@ -224,7 +224,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('questions', QuestionController::class);
     Route::post('/product-prices/lookup', [App\Http\Controllers\ProductPriceController::class, 'lookup']);
     Route::apiResource('product-prices', App\Http\Controllers\ProductPriceController::class);
+    Route::get('/master-colors', [App\Http\Controllers\ProductColorController::class, 'masterIndex']);
+    Route::post('/master-colors', [App\Http\Controllers\ProductColorController::class, 'masterStore']);
+    Route::delete('/master-colors/{masterColor}', [App\Http\Controllers\ProductColorController::class, 'masterDestroy']);
     Route::get('/product-colors/options', [App\Http\Controllers\ProductColorController::class, 'options']);
+    Route::delete('/product-colors/type/{productTypeId}', [App\Http\Controllers\ProductColorController::class, 'destroyByType']);
     Route::apiResource('product-colors', App\Http\Controllers\ProductColorController::class);
 
     // Inventory Static Routes (MUST BE ABOVE DYNAMIC ROUTES)

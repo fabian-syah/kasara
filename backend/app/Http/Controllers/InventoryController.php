@@ -636,8 +636,8 @@ class InventoryController extends Controller
         if ($type === 'hp') {
             $data = $request->only(['selling_price', 'notes']);
             if ($request->has('color')) {
-                $trimmedColor = trim((string) $request->input('color'));
-                $data['color'] = $trimmedColor === '' ? null : $trimmedColor;
+                $trimmedColor = preg_replace('/\s+/', ' ', trim((string) $request->input('color')));
+                $data['color'] = $trimmedColor === '' ? null : mb_strtolower((string) $trimmedColor, 'UTF-8');
             }
             if (!$isRestricted) {
                 $data = array_merge($data, $request->only(['imei', 'storage', 'cost_price', 'status']));
