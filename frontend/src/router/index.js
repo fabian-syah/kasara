@@ -618,6 +618,16 @@ const routes = [
                 }
             },
             {
+                path: 'colors',
+                name: 'ProductColors',
+                component: () => import('../views/master/colors/Index.vue'),
+                meta: {
+                    title: 'Tambah Warna',
+                    menu: 'colors',
+                    permissions: ['master.view']
+                }
+            },
+            {
                 path: 'categories',
                 name: 'Categories',
                 component: () => import('../views/master/Categories.vue'),

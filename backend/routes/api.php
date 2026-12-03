@@ -224,6 +224,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('questions', QuestionController::class);
     Route::post('/product-prices/lookup', [App\Http\Controllers\ProductPriceController::class, 'lookup']);
     Route::apiResource('product-prices', App\Http\Controllers\ProductPriceController::class);
+    Route::get('/product-colors/options', [App\Http\Controllers\ProductColorController::class, 'options']);
+    Route::apiResource('product-colors', App\Http\Controllers\ProductColorController::class);
 
     // Inventory Static Routes (MUST BE ABOVE DYNAMIC ROUTES)
     Route::get('/inventory/stock-analysis', [InventoryController::class, 'stockAnalysis']);

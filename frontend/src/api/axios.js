@@ -225,6 +225,15 @@ export const productPrices = {
     delete: (id) => api.delete(`/product-prices/${id}`)
 }
 
+export const productColors = {
+    list: (params) => api.get('/product-colors', { params }),
+    options: (params) => api.get('/product-colors/options', { params }),
+    get: (id) => api.get(`/product-colors/${id}`),
+    create: (data) => api.post('/product-colors', data),
+    update: (id, data) => api.put(`/product-colors/${id}`, data),
+    delete: (id) => api.delete(`/product-colors/${id}`)
+}
+
 export const questions = {
     list: (params) => api.get('/questions', { params }),
     create: (data) => api.post('/questions', data),

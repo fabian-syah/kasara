@@ -2,7 +2,7 @@
 import { ref, onMounted, computed, watch, nextTick } from 'vue';
 import { useRouter } from "vue-router";
 import { useToast } from "../../composables/useToast";
-import { distributors as distributorsApi, inventory as inventoryApi, users as usersApi, brands as brandsApi, productTypes as productTypesApi, products as productsApi } from "../../api/axios";
+import { distributors as distributorsApi, inventory as inventoryApi, users as usersApi, brands as brandsApi, productTypes as productTypesApi, products as productsApi, productColors as productColorsApi } from "../../api/axios";
 import { useAuthStore } from "../../store/auth";
 import {
     Package,
@@ -259,6 +259,9 @@ const hpItems = ref([
         ram: "",
         storage: "",
         condition: "new",
+        color: "",
+        colorOptions: [],
+        loadingColors: false,
         cost_price: 0,
         selling_price: 0,
         bulkImeiText: "",
@@ -279,6 +282,9 @@ const addHpItem = () => {
         ram: "",
         storage: "",
         condition: "new",
+        color: "",
+        colorOptions: [],
+        loadingColors: false,
         cost_price: 0,
         selling_price: 0,
         bulkImeiText: "",
@@ -310,6 +316,8 @@ const handleBrandChangeHp = (index) => {
     item.capacity = "";
     item.ram = "";
     item.storage = "";
+    item.color = "";
+    item.colorOptions = [];
     item.product_id = null;
 
     if (!item.brand_id) {
@@ -327,6 +335,8 @@ const handleTypeChangeHp = (index) => {
     item.capacity = "";
     item.ram = "";
     item.storage = "";
+    item.color = "";
+    item.colorOptions = [];
     item.product_id = null;
 
     if (!item.type_name) {
@@ -337,6 +347,8 @@ const handleTypeChangeHp = (index) => {
     // Resolve combinations for this specific item
     const specs = resolveSpecsForType(item.brand_id, item.type_name);
     item.combinations = specs.combinations;
+    lookupProductIdHp(index);
+    lookupColorsHp(index);
 };
 
 const handleCapacityChangeHp = (index) => {
@@ -350,9 +362,47 @@ const handleCapacityChangeHp = (index) => {
         item.storage = item.capacity ? item.capacity.trim() : "";
     }
 
-    // Look up product ID and price
+    // Look up product ID, price, and color options
     lookupProductIdHp(index);
     lookupPriceHp(index);
+    lookupColorsHp(index);
+};
+
+const lookupColorsHp = async (index) => {
+    const item = hpItems.value[index];
+    if (!item || !item.type_name || !item.brand_id) {
+        if (item) item.colorOptions = [];
+        return;
+    }
+
+    const typeObj = allowedTypes.value.find(t =>
+        t.name === item.type_name &&
+        t.brand_id === item.brand_id &&
+        isImeiCategory(t.category)
+    );
+
+    item.loadingColors = true;
+    try {
+        const res = await productColorsApi.options({
+            product_type_id: typeObj?.id,
+            product_id: item.product_id || undefined,
+            brand_id: item.brand_id,
+            type_name: item.type_name,
+            condition: item.condition,
+            ram: item.ram || undefined,
+            storage: item.storage || undefined,
+        });
+        const options = res.data?.data || [];
+        item.colorOptions = options;
+        if (item.color && !options.some(c => c.toLowerCase() === item.color.toLowerCase())) {
+            item.color = "";
+        }
+    } catch (e) {
+        console.error("Color lookup failed", e);
+        item.colorOptions = [];
+    } finally {
+        item.loadingColors = false;
+    }
 };
 
 const lookupProductIdHp = async (index) => {
@@ -886,7 +936,7 @@ async function submitStockIn(verifiedPassword = null) {
                         condition: item.condition,
                         cost_price: item.cost_price,
                         selling_price: item.selling_price,
-                        color: "",
+                        color: item.color || null,
                         ram: item.ram,
                         storage: item.storage,
                         notes: item.notes
@@ -1242,7 +1292,7 @@ onMounted(() => {
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                                 <div><label class="label text-[10px] uppercase">Kondisi <span
                                             class="text-red-500 font-bold ml-1" style="color: #ff3b30 !important; font-size: 1.2em;">*</span></label>
-                                    <select v-model="item.condition" @change="lookupPriceHp(idx)"
+                                    <select v-model="item.condition" @change="lookupPriceHp(idx); lookupColorsHp(idx)"
                                         class="input bg-surface-900 h-11 !py-0 !px-3 text-sm">
                                         <option value="new">Baru</option>
                                         <option value="second">Bekas</option>
@@ -1250,21 +1300,31 @@ onMounted(() => {
                                     </select>
                                 </div>
                                 <div>
+                                    <label :for="'hp-color-' + idx" class="label text-[10px] uppercase">
+                                        Warna <span class="text-text-secondary font-normal normal-case">(Opsional)</span>
+                                    </label>
+                                    <select :id="'hp-color-' + idx" v-model="item.color" :disabled="!item.type_name || item.loadingColors"
+                                        class="input bg-surface-900 disabled:opacity-40 h-11 !py-0 !px-3 text-sm">
+                                        <option value="">{{ item.loadingColors ? 'Memuat warna...' : (item.colorOptions.length > 0 ? '-- Pilih Warna (Opsional) --' : '-- Belum ada warna tersedia --') }}</option>
+                                        <option v-for="c in item.colorOptions" :key="c" :value="c">{{ c }}</option>
+                                    </select>
+                                </div>
+                                <div>
                                     <label class="label text-[10px] uppercase text-emerald-500">Harga Modal
                                         (Satuan)</label>
                                     <div
-                                        class="w-full bg-surface-900 border border-surface-700 rounded-xl flex items-center px-4 focus-within:border-primary-500 h-10">
+                                        class="w-full bg-surface-900 border border-surface-700 rounded-xl flex items-center px-4 focus-within:border-primary-500 h-11">
                                         <span class="text-text-secondary text-xs mr-2 font-black">Rp</span>
                                         <input v-money:cost_price="item" type="text"
                                             class="bg-transparent border-none outline-none w-full text-xs font-bold text-text-primary"
                                             placeholder="0" />
                                     </div>
                                 </div>
-                                <div class="col-span-full md:col-span-1">
+                                <div>
                                     <label class="label text-[10px] uppercase text-blue-500">Harga Jual (Satuan) <span
                                             class="text-red-500 font-bold ml-1" style="color: #ff3b30 !important; font-size: 1.2em;">*</span></label>
                                     <div
-                                        class="w-full bg-surface-900 border border-surface-700 rounded-xl flex items-center px-4 focus-within:border-primary-500 h-10">
+                                        class="w-full bg-surface-900 border border-surface-700 rounded-xl flex items-center px-4 focus-within:border-primary-500 h-11">
                                         <span class="text-text-secondary text-xs mr-2 font-black">Rp</span>
                                         <input v-money:selling_price="item" type="text"
                                             class="bg-transparent border-none outline-none w-full text-xs font-bold text-text-primary"

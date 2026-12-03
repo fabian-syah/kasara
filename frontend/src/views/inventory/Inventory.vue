@@ -8,6 +8,7 @@ import { useToast } from "../../composables/useToast";
 import api, {
   inventory as inventoryApi,
   productTypes as productTypesApi,
+  productColors as productColorsApi,
   brands as brandsApi,
   products as productsApi,
   users as usersApi,
@@ -452,9 +453,11 @@ const canEditInventory = computed(() => {
 const showEditModal = ref(false);
 const isSavingUpdate = ref(false);
 const editingItem = ref(null);
+const editColorOptions = ref([]);
 const editForm = ref({
   imei: '',
   storage: '',
+  color: '',
   cost_price: 0,
   selling_price: 0,
   status: 'available',
@@ -493,11 +496,29 @@ const displaySellingPrice = computed({
   }
 });
 
+async function loadEditColorOptions(item) {
+  editColorOptions.value = [];
+  if (!item?.product_id && !item?.product?.name) return;
+  try {
+    const res = await productColorsApi.options({
+      product_id: item.product_id || undefined,
+      type_name: item.product?.name || undefined,
+      condition: item.condition || undefined,
+      ram: item.ram || undefined,
+      storage: item.storage || undefined,
+    });
+    editColorOptions.value = res.data?.data || [];
+  } catch (e) {
+    console.error("Failed loading color options:", e);
+  }
+}
+
 async function openEditModal(item) {
   editingItem.value = item;
   editForm.value = {
     imei: item.imei || '',
     storage: item.storage || '',
+    color: item.color || '',
     cost_price: item.cost_price || 0,
     selling_price: item.selling_price || item.price || 0,
     status: item.status || 'available',
@@ -505,6 +526,12 @@ async function openEditModal(item) {
     transaction_pin: '',
     inventory_user_id: null
   };
+
+  if (activeTab.value === 'hp' || item.imei) {
+    loadEditColorOptions(item);
+  } else {
+    editColorOptions.value = [];
+  }
   
   if (isInventoryUser.value) {
     await fetchMyInventoryUsers();
@@ -1324,6 +1351,7 @@ async function exportInventory() {
                 </th>
 
                 <th class="hidden lg:table-cell">Kondisi</th>
+                <th class="hidden lg:table-cell">Warna</th>
                 <th>IMEI</th>
                 <th class="hidden md:table-cell">Lokasi</th>
                 <!-- Filterable Distributor Column (Faceted) -->
@@ -1431,6 +1459,9 @@ async function exportInventory() {
                   <td class="hidden lg:table-cell">
                     <div class="h-6 bg-surface-700 rounded-lg animate-pulse w-16"></div>
                   </td>
+                  <td class="hidden lg:table-cell">
+                    <div class="h-6 bg-surface-700 rounded-lg animate-pulse w-16"></div>
+                  </td>
                   <td>
                     <div class="h-5 bg-surface-700 rounded animate-pulse w-28 mb-1"></div>
                     <div class="h-3 bg-surface-800 rounded animate-pulse w-20"></div>
@@ -1489,7 +1520,7 @@ async function exportInventory() {
               </td>
             </tr>
             <tr v-else v-for="item in filteredInventoryItems" :key="item.id" 
-              v-memo="[item.id, item.status, item.quantity, item.selling_price, isSelected(item)]"
+              v-memo="[item.id, item.status, item.quantity, item.selling_price, item.color, isSelected(item)]"
               @click="toggleSelect(item)"
               class="cursor-pointer transition-colors duration-200 hover:bg-surface-700/30"
               :class="isSelected(item) ? 'bg-primary-500/10' : ''">
@@ -1511,6 +1542,9 @@ async function exportInventory() {
                   </div>
                   <div>
                     <p class="font-medium text-text-primary">{{ item.product?.name }}</p>
+                    <p v-if="activeTab === 'hp' && item.color" class="text-[11px] text-primary-400 font-medium lg:hidden">
+                      Warna: {{ item.color }}
+                    </p>
                     <p class="text-[10px] text-text-secondary xl:hidden">
                       Dist: {{ item.distributor?.name || item.distributor_name || item.supplier_name || item.latest_distributor || item.latest_supplier || '-' }}
                     </p>
@@ -1531,6 +1565,12 @@ async function exportInventory() {
                     :class="item.condition === 'new' ? 'bg-primary-700/10 text-primary-800 dark:bg-emerald-950/60 dark:text-emerald-400 font-bold border border-primary-700/20' : (item.condition === 'ex_ibox' ? 'bg-purple-500/10 text-purple-700 dark:text-purple-400 font-bold border border-purple-500/20' : 'bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold border border-amber-500/20')">
                     {{ item.condition === 'new' ? 'Baru' : (item.condition === 'ex_ibox' ? 'Ex iBox' : 'Bekas') }}
                   </span>
+                </td>
+                <td class="text-sm hidden lg:table-cell">
+                  <span v-if="item.color" class="inline-flex px-2.5 py-0.5 rounded-lg bg-primary-500/10 text-primary-400 border border-primary-500/20 text-xs font-semibold">
+                    {{ item.color }}
+                  </span>
+                  <span v-else class="text-text-secondary/40">-</span>
                 </td>
                 <td class="font-mono text-sm">
                   <div class="bg-surface-700/50 px-2 py-1 rounded w-fit text-text-primary">{{ item.imei }}</div>
@@ -1737,6 +1777,10 @@ async function exportInventory() {
                       }}
                     </span>
                   </div>
+                </div>
+                <div v-if="activeTab === 'hp' || selectedItemDetail.imei">
+                  <label class="text-[10px] font-bold text-text-secondary uppercase tracking-wider block mb-1">Warna</label>
+                  <p class="text-sm font-semibold text-text-primary">{{ selectedItemDetail.color || '-' }}</p>
                 </div>
                 <div>
                   <label class="text-[10px] font-bold text-text-secondary uppercase tracking-wider block mb-1">Lokasi
@@ -1952,8 +1996,8 @@ async function exportInventory() {
     <!-- Edit Inventory Modal -->
     <div v-if="showEditModal" class="fixed inset-0 z-[60] flex items-center justify-center p-4 sm:p-6">
       <div class="absolute inset-0 bg-surface-950/80 backdrop-blur-sm" @click="showEditModal = false"></div>
-      <div class="relative w-full max-w-lg bg-surface-900 border border-surface-800 rounded-3xl shadow-2xl overflow-hidden animate-in">
-        <div class="p-6 border-b border-surface-800 flex justify-between items-center bg-surface-800/50">
+      <div class="relative w-full max-w-lg bg-surface-900 border border-surface-800 rounded-3xl shadow-2xl overflow-hidden animate-in max-h-[92vh] flex flex-col">
+        <div class="p-6 border-b border-surface-800 flex justify-between items-center bg-surface-800/50 shrink-0">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-xl bg-primary-500/20 flex items-center justify-center">
               <Pencil :size="20" class="text-primary-400" />
@@ -1968,14 +2012,35 @@ async function exportInventory() {
           </button>
         </div>
 
-        <div class="p-6 space-y-4">
+        <div class="p-6 space-y-4 overflow-y-auto custom-scrollbar">
           <div>
             <label class="block text-xs font-bold text-text-secondary uppercase mb-1">IMEI</label>
             <input v-model="editForm.imei" type="text" class="input w-full font-mono opacity-50 cursor-not-allowed" disabled />
           </div>
-          <div>
-            <label class="block text-xs font-bold text-text-secondary uppercase mb-1">Kapasitas / RAM</label>
-            <input v-model="editForm.storage" type="text" class="input w-full opacity-50 cursor-not-allowed" disabled />
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-bold text-text-secondary uppercase mb-1">Kapasitas / RAM</label>
+              <input v-model="editForm.storage" type="text" class="input w-full opacity-50 cursor-not-allowed" disabled />
+            </div>
+            <div v-if="activeTab === 'hp' || editingItem?.imei">
+              <label for="edit-inventory-color" class="block text-xs font-bold text-text-secondary uppercase mb-1">Warna</label>
+              <input id="edit-inventory-color" v-model="editForm.color" type="text" maxlength="100"
+                list="inventory-edit-color-list" placeholder="Ketik atau pilih warna..."
+                class="input w-full" />
+              <datalist id="inventory-edit-color-list">
+                <option v-for="c in editColorOptions" :key="c" :value="c" />
+              </datalist>
+            </div>
+          </div>
+          <div v-if="(activeTab === 'hp' || editingItem?.imei) && editColorOptions.length > 0" class="flex flex-wrap gap-1.5">
+            <button v-for="c in editColorOptions" :key="'chip-' + c" type="button"
+              @click="editForm.color = c"
+              class="px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors"
+              :class="(editForm.color || '').toLowerCase() === c.toLowerCase()
+                ? 'bg-primary-600/20 border-primary-500 text-primary-300'
+                : 'bg-surface-800 border-surface-700 text-text-secondary hover:text-text-primary hover:bg-surface-700'">
+              {{ c }}
+            </button>
           </div>
           <div class="grid grid-cols-2 gap-4">
             <div>

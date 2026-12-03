@@ -194,9 +194,11 @@ class InventoryController extends Controller
 
         if ($request->filled('search')) {
             $s = $request->search;
-            $query->where(function ($q) use ($s, $type) {
+            $sLower = strtolower($s);
+            $query->where(function ($q) use ($s, $sLower, $type) {
                 if ($type === 'hp') {
-                    $q->where('imei', 'like', "%$s%");
+                    $q->where('imei', 'like', "%$s%")
+                        ->orWhereRaw("LOWER(COALESCE(color, '')) LIKE ?", ["%{$sLower}%"]);
                 }
 
                 $q->orWhereHas('product', function ($pq) use ($s) {
@@ -628,6 +630,10 @@ class InventoryController extends Controller
             'selling_price' => 'required|numeric|min:0',
         ];
 
+        if ($type === 'hp') {
+            $rules['color'] = 'nullable|string|max:100';
+        }
+
         if (!$isRestricted) {
             if ($type === 'hp') {
                 $rules['imei'] = 'required|string|unique:product_details,imei,' . $id;
@@ -643,6 +649,10 @@ class InventoryController extends Controller
         // 5. Update Execution
         if ($type === 'hp') {
             $data = $request->only(['selling_price', 'notes']);
+            if ($request->has('color')) {
+                $trimmedColor = trim((string) $request->input('color'));
+                $data['color'] = $trimmedColor === '' ? null : $trimmedColor;
+            }
             if (!$isRestricted) {
                 $data = array_merge($data, $request->only(['imei', 'storage', 'cost_price', 'status']));
             }

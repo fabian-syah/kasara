@@ -210,6 +210,7 @@ const menuItems = [
             { id: "brands", path: "/brands", label: "Data Merek" },
             { id: "types", path: "/types", label: "Tipe Produk" },
             { id: "prices", path: "/prices", label: "Data Harga" },
+            { id: "colors", path: "/colors", label: "Tambah Warna" },
             { id: "categories", path: "/categories", label: "Kategori" },
             { id: "distributors", path: "/distributors", label: "Distributor" },
             { id: "payment_methods", path: "/settings/payments", label: "Metode Pembayaran" },
