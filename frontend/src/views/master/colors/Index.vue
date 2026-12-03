@@ -349,6 +349,7 @@ onMounted(fetchData);
                         <div>
                             <label for="delete-color-password" class="block text-xs font-medium text-text-secondary uppercase mb-1">Password</label>
                             <input id="delete-color-password" v-model="deletePassword" type="password"
+                                name="delete_confirm_secret" autocomplete="new-password" data-lpignore="true"
                                 placeholder="Masukkan password anda"
                                 class="w-full bg-surface-900 border border-surface-700 rounded-xl px-4 min-h-[44px] text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-red-500/50 focus:border-red-500 transition-all placeholder:text-surface-500" />
                         </div>

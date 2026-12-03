@@ -454,6 +454,8 @@ const showEditModal = ref(false);
 const isSavingUpdate = ref(false);
 const editingItem = ref(null);
 const editColorOptions = ref([]);
+const csPasswordReadonly = ref(true);
+const colorInputReadonly = ref(true);
 const editForm = ref({
   imei: '',
   storage: '',
@@ -526,6 +528,8 @@ async function loadEditColorOptions(item) {
 
 async function openEditModal(item) {
   editingItem.value = item;
+  csPasswordReadonly.value = true;
+  colorInputReadonly.value = true;
   editForm.value = {
     imei: item.imei || '',
     storage: item.storage || '',
@@ -2036,6 +2040,8 @@ async function exportInventory() {
             <div v-if="activeTab === 'hp' || editingItem?.imei">
               <label for="edit-inventory-color" class="block text-xs font-bold text-text-secondary uppercase mb-1">Warna</label>
               <input id="edit-inventory-color" v-model="editForm.color" type="text" maxlength="100"
+                name="inventory_unit_color" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other"
+                :readonly="colorInputReadonly" @focus="colorInputReadonly = false" @mousedown="colorInputReadonly = false"
                 list="inventory-edit-color-list" placeholder="Ketik atau pilih warna..."
                 class="input w-full" />
               <datalist id="inventory-edit-color-list">
@@ -2126,7 +2132,9 @@ async function exportInventory() {
 
           <div v-if="isInventoryUser">
             <label for="edit-cs-password" class="block text-xs font-bold text-text-secondary uppercase mb-1">Password Akun CS (Wajib)</label>
-            <input id="edit-cs-password" v-model="editForm.password" type="password" autocomplete="current-password"
+            <input id="edit-cs-password" v-model="editForm.password" type="password"
+              name="cs_verify_secret" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-form-type="other"
+              :readonly="csPasswordReadonly" @focus="csPasswordReadonly = false" @mousedown="csPasswordReadonly = false"
               class="input w-full text-center text-base sm:text-lg font-bold min-h-[44px] py-3 bg-surface-800 border-emerald-500/20 focus:border-emerald-500"
               placeholder="Masukkan password akun CS" />
             <p class="text-[10px] text-text-secondary mt-2">
