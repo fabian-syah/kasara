@@ -53,8 +53,8 @@ const currentPhotos = ref([]);
 const currentPhotoIndex = ref(0);
 
 // Fetch data from backend
-async function fetchHistory() {
-    loading.value = true;
+async function fetchHistory(silent = false) {
+    if (!silent) loading.value = true;
     try {
         const params = {};
 
@@ -279,7 +279,7 @@ function exportCSV() {
 }
 
 useRealtime(['balancing', 'sales'], () => {
-    fetchHistory();
+    fetchHistory(true);
 });
 
 onMounted(() => {

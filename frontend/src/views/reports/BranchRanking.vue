@@ -187,8 +187,8 @@ const activeRange = computed(() => {
     return 'custom';
 });
 
-const fetchRanking = async () => {
-    loading.value = true;
+const fetchRanking = async (silent = false) => {
+    if (!silent) loading.value = true;
     try {
         const response = await api.get('/reports/ranking', {
             params: {
@@ -211,7 +211,7 @@ const toggleShowZero = () => {
 };
 
 useRealtime(['sales', 'ranking'], () => {
-    fetchRanking();
+    fetchRanking(true);
 });
 
 onMounted(() => {

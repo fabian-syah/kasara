@@ -176,8 +176,8 @@ const getDateParam = () => {
     return null;
 };
 
-const fetchData = async (page = 1) => {
-    loading.value = true;
+const fetchData = async (page = 1, silent = false) => {
+    if (!silent) loading.value = true;
     try {
         const params = {
             page,
@@ -289,7 +289,7 @@ watch(filters, () => { fetchData(1); }, { deep: true });
 useRealtime(
     ['sales', 'transfers', 'inventory'],
     () => {
-        fetchData(pagination.value.current_page || 1);
+        fetchData(pagination.value.current_page || 1, true);
     },
     {
         scope: {
@@ -314,7 +314,7 @@ useRealtime(
                         toast.info(`Stok keluar baru: ${out.receipt_id}`);
                     }
                 } else {
-                    fetchData(pagination.value.current_page);
+                    fetchData(pagination.value.current_page, true);
                 }
             }
         }

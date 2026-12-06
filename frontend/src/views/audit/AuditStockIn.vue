@@ -812,8 +812,8 @@ const fetchLocations = async () => {
     }
 };
 
-const fetchData = async (page = 1) => {
-    loading.value = true;
+const fetchData = async (page = 1, silent = false) => {
+    if (!silent) loading.value = true;
     try {
         const params = { ...filters.value, page };
         if (selectedPeriod.value === 'all') {
@@ -839,7 +839,7 @@ const fetchData = async (page = 1) => {
 };
 
 useRealtime(['inventory', 'audit'], () => {
-    fetchData(stockInRecords.value.current_page || 1);
+    fetchData(stockInRecords.value.current_page || 1, true);
 });
 
 onMounted(async () => {

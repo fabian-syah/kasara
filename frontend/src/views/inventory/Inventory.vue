@@ -357,11 +357,11 @@ const filterSearchQuery = reactive({
   location: ''
 });
 
-async function loadInventory(page = 1) {
+async function loadInventory(page = 1, silent = false) {
   if (inventoryController) inventoryController.abort();
   inventoryController = new AbortController();
 
-  isLoading.value = true;
+  if (!silent) isLoading.value = true;
   try {
     const params = {
       page: page,
@@ -401,18 +401,20 @@ async function loadInventory(page = 1) {
       }
     }
 
-    await inventoryStore.fetchProducts(params);
+    await inventoryStore.fetchProducts(params, silent);
 
     inventoryItems.value = inventoryStore.products;
     pagination.value = inventoryStore.pagination;
 
   } catch (error) {
-    if (error.name === 'AbortError') return;
+    if (error.name === 'AbortError' || error.name === 'CanceledError') return;
     console.error("Error loading inventory:", error);
-    toast.error("Gagal memuat data inventory");
+    if (!silent) toast.error("Gagal memuat data inventory");
   } finally {
-    isLoading.value = false;
-    isInitialLoading.value = false;
+    if (!silent) {
+      isLoading.value = false;
+      isInitialLoading.value = false;
+    }
   }
 }
 
@@ -692,7 +694,7 @@ const shouldProcessEchoEvent = (item) => {
 useRealtime(
   ['inventory', 'transfers', 'stock_opname'],
   () => {
-    loadInventory(pagination.value.current_page || 1);
+    loadInventory(pagination.value.current_page || 1, true);
   },
   {
     scope: {
@@ -709,7 +711,7 @@ useRealtime(
         inventoryStore.pushNewProduct(product);
         toast.success(`Stok baru masuk: ${product.product?.name || 'Item'}`);
       } else if ((activeTab.value === 'hp' && isHpItem) || (activeTab.value === 'non-hp' && !isHpItem)) {
-        loadInventory(pagination.value.current_page || 1);
+        loadInventory(pagination.value.current_page || 1, true);
       }
     },
     onStockOut: (stockOut) => {
@@ -717,7 +719,7 @@ useRealtime(
       if (activeTab.value === 'hp') {
         inventoryStore.handleStockOut(stockOut);
       } else {
-        loadInventory(pagination.value.current_page || 1);
+        loadInventory(pagination.value.current_page || 1, true);
       }
     }
   }

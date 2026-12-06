@@ -270,13 +270,13 @@ const resolvePhoto = (user, name) => {
   return `${storageBaseUrl.value}/storage/${photo}`;
 };
 
-async function fetchDashboardData() {
+async function fetchDashboardData(silent = false) {
   if (dashboardRole.value === 'security') {
     isLoading.value = false;
     return; // Security has static dashboard, no need to fetch online/offline stats
   }
   
-  isLoading.value = true;
+  if (!silent) isLoading.value = true;
   try {
     const response = await api.get('/dashboard');
     if (response.data.role === 'admin_produk') {
@@ -360,7 +360,7 @@ function refreshData() {
 useRealtime(
   ['sales', 'inventory', 'transfers', 'ranking'],
   () => {
-    fetchDashboardData();
+    fetchDashboardData(true);
   }
 );
 

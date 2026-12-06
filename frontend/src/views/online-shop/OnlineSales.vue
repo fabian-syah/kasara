@@ -140,8 +140,8 @@ const filteredHistory = computed(() => {
 });
 
 // Fetch data
-const fetchData = async (page = 1) => {
-    isLoading.value = true;
+const fetchData = async (page = 1, silent = false) => {
+    if (!silent) isLoading.value = true;
     try {
         const logicalNow = getLogicalDate();
         const params = {
@@ -221,7 +221,7 @@ const formatCurrency = (value) => {
 };
 
 useRealtime(['sales', 'inventory'], () => {
-    fetchData();
+    fetchData(1, true);
 });
 
 onMounted(() => {

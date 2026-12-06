@@ -159,9 +159,9 @@ const typeSortOrder = ref('available'); // 'available', 'name', 'brand'
 const itemMode = ref('hp'); // 'hp' or 'non-hp'
 const searchQuery = ref('');
 
-const fetchAllInventory = async () => {
-    if (loading.value) return;
-    loading.value = true;
+const fetchAllInventory = async (silent = false) => {
+    if (!silent && loading.value) return;
+    if (!silent) loading.value = true;
     try {
         const role = (authStore.userRole || '').toLowerCase();
         const alwaysGlobalRoles = ['super_admin', 'owner', 'admin_produk', 'analist'];
@@ -211,7 +211,7 @@ const fetchAllInventory = async () => {
 };
 
 useRealtime(['stock_opname', 'inventory'], () => {
-    fetchAllInventory();
+    fetchAllInventory(true);
 });
 
 onMounted(async () => {

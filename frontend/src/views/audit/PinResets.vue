@@ -36,8 +36,8 @@ const form = ref({
 
 const isReadOnlyAccess = computed(() => authStore.userRole === 'leader');
 
-async function fetchData() {
-    isLoading.value = true;
+async function fetchData(silent = false) {
+    if (!silent) isLoading.value = true;
     try {
         const res = await usersApi.list({ needs_reset: 1 });
         users.value = res.data.data || [];
@@ -119,7 +119,7 @@ function getUserRoleName(user) {
 }
 
 useRealtime(['users'], () => {
-    fetchData();
+    fetchData(true);
 });
 
 onMounted(() => {

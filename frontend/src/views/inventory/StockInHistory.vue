@@ -184,8 +184,8 @@ const getDateParam = () => {
     return null;
 };
 
-const fetchData = async (page = 1) => {
-    loading.value = true;
+const fetchData = async (page = 1, silent = false) => {
+    if (!silent) loading.value = true;
     try {
         const params = {
             page,
@@ -302,7 +302,7 @@ watch(filters, () => { fetchData(1); }, { deep: true });
 useRealtime(
     ['inventory'],
     () => {
-        fetchData(pagination.value.current_page || 1);
+        fetchData(pagination.value.current_page || 1, true);
     },
     {
         scope: {
@@ -322,7 +322,7 @@ useRealtime(
                     }
                     toast.success(`History Masuk: ${log.product.name}`);
                 } else {
-                    fetchData(pagination.value.current_page);
+                    fetchData(pagination.value.current_page, true);
                 }
             }
         }

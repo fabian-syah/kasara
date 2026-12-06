@@ -16,8 +16,8 @@ const stats = ref({
 const pageTitle = "Ringkasan Stok";
 const pageSubtitle = "Pantau ketersediaan stok produk secara keseluruhan pada lokasi otoritas Anda.";
 
-const fetchSummary = async () => {
-    isLoading.value = true;
+const fetchSummary = async (silent = false) => {
+    if (!silent) isLoading.value = true;
     try {
         const response = await api.get('/inventory/stock-summary');
         combinedStock.value = response.data.items || [];
@@ -30,7 +30,7 @@ const fetchSummary = async () => {
 };
 
 useRealtime(['inventory', 'sales', 'transfers'], () => {
-    fetchSummary();
+    fetchSummary(true);
 });
 
 onMounted(() => {

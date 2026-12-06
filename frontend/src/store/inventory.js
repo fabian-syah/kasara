@@ -65,8 +65,10 @@ export const useInventoryStore = defineStore('inventory', () => {
     const totalValue = computed(() => stateTotalValue.value)
 
     // Actions
-    async function fetchProducts(params = {}) {
-        isLoading.value = true
+    async function fetchProducts(params = {}, silent = false) {
+        if (!silent) {
+            isLoading.value = true
+        }
         try {
             const m = await import('../api/axios');
             const response = await m.inventory.list(params);

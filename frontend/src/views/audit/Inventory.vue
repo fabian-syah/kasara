@@ -234,8 +234,8 @@ const fetchBranches = async () => {
     }
 }
 
-const fetchStats = async () => {
-    loading.value = true
+const fetchStats = async (silent = false) => {
+    if (!silent) loading.value = true
     try {
         const response = await axios.get('/audit/inventory', {
             params: {
@@ -257,7 +257,7 @@ watch(selectedLocationKey, () => {
 })
 
 useRealtime(['inventory', 'sales', 'transfers'], () => {
-    fetchStats()
+    fetchStats(true)
 })
 
 onMounted(async () => {

@@ -107,7 +107,10 @@ export const transactions = {
 }
 
 export const inventory = {
-    list: (params) => api.get('/inventory', { params }),
+    list: (params) => {
+        const { signal, ...queryParams } = params || {};
+        return api.get('/inventory', { params: queryParams, signal });
+    },
     update: (id, data) => api.put(`/inventory/${id}`, data),
     transfer: (data) => api.post('/inventory/transfer', data),
     stockIn: (data) => api.post('/inventory/stock-in', data),

@@ -28,8 +28,8 @@ const isLoading = ref(true);
 const transfers = ref([]);
 
 // Fetch outgoing transfers
-async function fetchOutgoing() {
-    isLoading.value = true;
+async function fetchOutgoing(silent = false) {
+    if (!silent) isLoading.value = true;
     try {
         const response = await api.get('/transfers/outgoing');
         transfers.value = response.data.data || response.data || [];
@@ -102,7 +102,7 @@ function formatCapacity(ram, storage) {
 }
 
 useRealtime(['transfers'], () => {
-    fetchOutgoing();
+    fetchOutgoing(true);
 });
 
 onMounted(() => {

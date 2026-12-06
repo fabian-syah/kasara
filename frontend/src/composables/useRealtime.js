@@ -231,7 +231,7 @@ export function getSubscribedChannelNames(user, roleName = null) {
 export function useRealtime(domains, onSync, options = {}) {
     const authStore = useAuthStore();
     const domainList = Array.isArray(domains) ? domains : [domains];
-    const debounceMs = options.debounceMs ?? 350;
+    const debounceMs = options.debounceMs ?? 100;
     const resyncOnReconnect = options.resyncOnReconnect ?? true;
     const scope = options.scope || {};
 
@@ -244,7 +244,7 @@ export function useRealtime(domains, onSync, options = {}) {
         if (debounceTimer) clearTimeout(debounceTimer);
         debounceTimer = setTimeout(() => {
             if (isMounted) {
-                onSync(payload);
+                onSync({ ...payload, silent: true });
             }
         }, debounceMs);
     };

@@ -74,7 +74,7 @@ async function loadFilters() {
 }
 
 useRealtime(['sales', 'inventory'], () => {
-    handleSearch(pagination.value.current_page || 1)
+    if (hasSearched.value) handleSearch(pagination.value.current_page || 1, true)
 })
 
 onMounted(() => {
@@ -146,8 +146,8 @@ function clearResults() {
 const pagination = ref({ current_page: 1, last_page: 1, total: 0 })
 
 // Search
-async function handleSearch(page = 1) {
-    loading.value = true
+async function handleSearch(page = 1, silent = false) {
+    if (!silent) loading.value = true
     hasSearched.value = true
     try {
         const params = { 

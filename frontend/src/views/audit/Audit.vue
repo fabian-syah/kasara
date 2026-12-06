@@ -95,8 +95,8 @@ const handleLocationTypeChange = () => {
     fetchPendingPhotos();
 };
 
-async function fetchPendingPhotos() {
-  isPhotosLoading.value = true;
+async function fetchPendingPhotos(silent = false) {
+  if (!silent) isPhotosLoading.value = true;
   isDemoMode.value = false;
   
   const params = {};
@@ -154,7 +154,7 @@ async function fetchPendingPhotos() {
 }
 
 useRealtime(['users'], () => {
-  fetchPendingPhotos();
+  fetchPendingPhotos(true);
 });
 
 onMounted(() => {

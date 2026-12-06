@@ -1603,14 +1603,19 @@ const canCancel = (date) => {
     return diffDays <= 5;
 }
 
-const fetchData = async (page = 1) => {
-    loading.value = true
+let salesAbortController = null
+const fetchData = async (page = 1, silent = false) => {
+    if (salesAbortController) salesAbortController.abort()
+    salesAbortController = new AbortController()
+    const currentController = salesAbortController
+    if (!silent) loading.value = true
     try {
         const params = {
             ...filters.value,
             branch_id: selectedBranchId.value,
             online_shop_id: selectedOnlineShopId.value,
-            page: page
+            page: page,
+            lite: 1
         };
         if (selectedPeriod.value === 'all') {
             params.period = 'all';
@@ -1622,12 +1627,13 @@ const fetchData = async (page = 1) => {
         if (role.includes('toko_online') || role.includes('online')) {
             params.category = 'tukar_unit';
         }
-        const response = await axios.get('/audit/sales', { params })
+        const response = await axios.get('/audit/sales', { params, signal: currentController.signal })
         salesRecords.value = response.data
     } catch (error) {
+        if (error.name === 'CanceledError' || error.name === 'AbortError' || axios.isCancel?.(error)) return
         console.error('Error fetching sales:', error)
     } finally {
-        loading.value = false
+        if (!silent && salesAbortController === currentController) loading.value = false
     }
 }
 
@@ -1674,7 +1680,7 @@ const formatNumber = (num) => {
 useRealtime(
     ['sales', 'audit'],
     () => {
-        fetchData(salesRecords.value.daily_sales?.current_page || 1)
+        fetchData(salesRecords.value.daily_sales?.current_page || 1, true)
     },
     {
         scope: {

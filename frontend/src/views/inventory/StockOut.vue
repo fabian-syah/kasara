@@ -187,8 +187,8 @@ const accountNeedingPassword = ref(null);
 const inventoryUsers = ref([]);
 const loadingUsers = ref(false);
 
-async function fetchInventory() {
-    isLoading.value = true;
+async function fetchInventory(silent = false) {
+    if (!silent) isLoading.value = true;
     try {
         const response = await inventoryApi.list({ status: 'available' });
         inventoryItems.value = response.data.data || response.data;
@@ -894,7 +894,7 @@ async function submitStockOut() {
 useRealtime(
     ['inventory', 'transfers', 'stock_opname'],
     () => {
-        fetchInventory();
+        fetchInventory(true);
     },
     {
         onStockIn: (product) => {

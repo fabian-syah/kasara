@@ -104,8 +104,8 @@ const selectedAccountObject = computed(() => {
 });
 
 // Fetch pending transfers
-async function fetchPending() {
-    isLoading.value = true;
+async function fetchPending(silent = false) {
+    if (!silent) isLoading.value = true;
     try {
         const response = await api.get('/transfers/pending');
         transfers.value = response.data.data || response.data || [];
@@ -219,7 +219,7 @@ function getBrandName(item) {
 }
 
 useRealtime(['transfers', 'inventory'], () => {
-    fetchPending();
+    fetchPending(true);
 });
 
 onMounted(() => {

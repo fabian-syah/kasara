@@ -46,8 +46,8 @@ const showDetailModal = ref(false);
 const selectedTransfer = ref(null);
 
 // Fetch History
-async function fetchHistory(page = 1) {
-    isLoading.value = true;
+async function fetchHistory(page = 1, silent = false) {
+    if (!silent) isLoading.value = true;
     try {
         const response = await api.get('/transfers/history', {
             params: {
@@ -109,7 +109,7 @@ function closeDetail() {
 }
 
 useRealtime(['transfers'], () => {
-    fetchHistory(1);
+    fetchHistory(1, true);
 });
 
 onMounted(() => fetchHistory(1));

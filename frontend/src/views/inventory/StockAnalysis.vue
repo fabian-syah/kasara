@@ -55,7 +55,7 @@ async function loadFilters() {
 }
 
 useRealtime(['inventory', 'sales', 'transfers'], () => {
-    handleSearch(pagination.value.current_page || 1)
+    if (hasSearched.value) handleSearch(pagination.value.current_page || 1, true)
 })
 
 onMounted(() => {
@@ -116,12 +116,12 @@ function clearResults() {
 const pagination = ref({ current_page: 1, last_page: 1, total: 0 })
 
 // Search
-async function handleSearch(page = 1) {
+async function handleSearch(page = 1, silent = false) {
     if (!selectedBrand.value && !selectedType.value && !selectedStorage.value && !selectedCondition.value) {
-        alert('Pilih minimal 1 filter sebelum mencari.')
+        if (!silent) alert('Pilih minimal 1 filter sebelum mencari.')
         return
     }
-    loading.value = true
+    if (!silent) loading.value = true
     hasSearched.value = true
     try {
         const params = { page }

@@ -343,8 +343,8 @@ const fetchCsUsers = async () => {
 };
 
 // Fetch History Data
-const fetchHistory = async (page = 1) => {
-    loading.value = true;
+const fetchHistory = async (page = 1, silent = false) => {
+    if (!silent) loading.value = true;
     try {
         const params = {
             page,
@@ -924,7 +924,7 @@ const resetFilters = () => {
 };
 
 useRealtime(['stock_opname'], () => {
-    fetchHistory(1);
+    fetchHistory(1, true);
 });
 
 onMounted(async () => {

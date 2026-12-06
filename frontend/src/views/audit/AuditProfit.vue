@@ -1646,9 +1646,9 @@ const fetchBranches = async () => {
     }
 }
 
-const fetchData = async (page = 1) => {
+const fetchData = async (page = 1, silent = false) => {
     const pageNum = typeof page === 'number' ? page : 1;
-    loading.value = true;
+    if (!silent) loading.value = true;
     try {
         const params = {
             ...filters.value,
@@ -1693,7 +1693,7 @@ const fetchData = async (page = 1) => {
 }
 
 useRealtime(['sales', 'audit'], () => {
-    fetchData(profitRecords.value.daily_sales?.current_page || 1)
+    fetchData(profitRecords.value.daily_sales?.current_page || 1, true)
 })
 
 onMounted(async () => {

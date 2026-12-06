@@ -53,8 +53,8 @@ async function fetchInventoryAccounts() {
     }
 }
 
-const fetchFailedTransfers = async () => {
-    loading.value = true
+const fetchFailedTransfers = async (silent = false) => {
+    if (!silent) loading.value = true
     try {
         const response = await api.get('/transfers/failed')
         transfers.value = response.data.data || response.data || []
@@ -150,7 +150,7 @@ const formatCapacity = (ram, storage) => {
 }
 
 useRealtime(['transfers', 'inventory'], () => {
-    fetchFailedTransfers()
+    fetchFailedTransfers(true)
 })
 
 onMounted(() => {

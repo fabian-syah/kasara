@@ -1631,8 +1631,8 @@ const fetchBranches = async () => {
     }
 }
 
-const fetchData = async (page = 1) => {
-    loading.value = true
+const fetchData = async (page = 1, silent = false) => {
+    if (!silent) loading.value = true
     try {
         // Map selected location key to specific filter params
         const params = { ...filters.value, page, search: searchQuery.value };
@@ -1661,7 +1661,7 @@ const fetchData = async (page = 1) => {
 }
 
 useRealtime(['sales', 'audit'], () => {
-    fetchData(salesRecords.value.daily_sales?.current_page || 1)
+    fetchData(salesRecords.value.daily_sales?.current_page || 1, true)
 })
 
 onMounted(async () => {

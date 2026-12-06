@@ -78,8 +78,8 @@ const handleCancelSale = (item) => {
 };
 
 // Fetch history
-const fetchHistory = async (page = 1) => {
-    isLoading.value = true;
+const fetchHistory = async (page = 1, silent = false) => {
+    if (!silent) isLoading.value = true;
     try {
         const response = await api.get("/stock-outs/shopee-history", {
             params: {
@@ -147,7 +147,7 @@ const formatCurrency = (value) => {
 
 // Initial load
 useRealtime(['sales'], () => {
-    fetchHistory();
+    fetchHistory(1, true);
 });
 
 onMounted(() => {

@@ -445,8 +445,8 @@ const getImageUrl = (path) => {
   return import.meta.env.VITE_API_URL.replace('/api', '') + '/' + path;
 };
 
-const fetchHistory = async (page = 1) => {
-  isLoading.value = true;
+const fetchHistory = async (page = 1, silent = false) => {
+  if (!silent) isLoading.value = true;
   try {
     const res = await api.get('/security-checks/history', {
       params: {
@@ -508,7 +508,7 @@ function formatTime(dateString) {
 }
 
 useRealtime(['security'], () => {
-  fetchHistory();
+  fetchHistory(1, true);
 });
 
 onMounted(() => {

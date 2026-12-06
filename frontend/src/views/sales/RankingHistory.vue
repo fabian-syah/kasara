@@ -2212,8 +2212,8 @@ const handleMonthChange = () => {
 
 // Filters are triggered via @change on each select, no watchers needed
 
-const fetchData = async () => {
-    loading.value = true
+const fetchData = async (silent = false) => {
+    if (!silent) loading.value = true
     try {
         const params = {
             branch_id: filters.value.branch_id,
@@ -2342,7 +2342,7 @@ watch(filteredBranches, (newBranches) => {
 }, { immediate: true });
 
 useRealtime(['sales', 'ranking'], () => {
-    fetchData()
+    fetchData(true)
 })
 
 onMounted(async () => {
