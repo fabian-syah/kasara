@@ -787,8 +787,10 @@ async function executeSubmit(pin = null) {
                                             Non-HP
                                         </span>
                                     </div>
-                                    <p v-if="item.is_hp" class="text-xs text-text-secondary mt-0.5 font-mono">
-                                        IMEI: {{ item.imei }} <span v-if="item.ram && item.ram !== '-'">• {{ item.ram }}/{{ item.storage }}</span>
+                                    <p v-if="item.is_hp" class="text-xs text-text-secondary mt-0.5 font-mono flex flex-wrap items-center gap-1">
+                                        <span>IMEI: {{ item.imei }}</span>
+                                        <span v-if="item.ram && item.ram !== '-'">• {{ item.ram }}/{{ item.storage }}</span>
+                                        <span v-if="item.color && item.color !== '-'" class="font-sans px-1.5 py-0.2 rounded bg-surface-100 dark:bg-surface-800 text-text-primary font-medium">{{ item.color }}</span>
                                     </p>
                                 </div>
                             </div>
@@ -1199,8 +1201,10 @@ async function executeSubmit(pin = null) {
                                         Terpilih
                                     </span>
                                 </div>
-                                <p v-if="!prod.is_non_hp" class="text-[11px] font-mono text-text-secondary dark:text-neutral-400 mt-0.5 truncate">
-                                    IMEI: {{ prod.imei }} <span v-if="prod.ram && prod.ram !== '-'">• {{ prod.ram }}/{{ prod.storage }}</span>
+                                <p v-if="!prod.is_non_hp" class="text-[11px] font-mono text-text-secondary dark:text-neutral-400 mt-0.5 flex flex-wrap items-center gap-1">
+                                    <span>IMEI: {{ prod.imei }}</span>
+                                    <span v-if="prod.ram && prod.ram !== '-'">• {{ prod.ram }}/{{ prod.storage }}</span>
+                                    <span v-if="prod.color && prod.color !== '-'" class="font-sans px-1.5 py-0.2 rounded bg-surface-100 dark:bg-surface-800 text-text-primary dark:text-neutral-200 font-medium">{{ prod.color }}</span>
                                 </p>
                                 <p v-else class="text-[11px] text-text-secondary dark:text-neutral-400 mt-0.5">
                                     Stok: {{ prod.stock || 1 }} unit

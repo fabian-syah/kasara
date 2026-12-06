@@ -1089,7 +1089,10 @@ onMounted(() => {
                             >
                                 <div>
                                     <div class="font-bold text-neutral-900 dark:text-white">{{ it.name }}</div>
-                                    <div v-if="it.imei && it.imei !== '-'" class="text-[10px] text-neutral-400 font-mono">IMEI: {{ it.imei }}</div>
+                                    <div v-if="it.imei && it.imei !== '-'" class="flex flex-wrap items-center gap-1.5 text-[10px] text-neutral-400 font-mono">
+                                        <span>IMEI: {{ it.imei }}</span>
+                                        <span v-if="it.color && it.color !== '-'" class="font-sans px-1.5 py-0.2 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200">{{ it.color }}</span>
+                                    </div>
                                 </div>
                                 <div class="text-right shrink-0">
                                     <div class="font-bold text-neutral-900 dark:text-white">{{ formatCurrency(it.price) }}</div>

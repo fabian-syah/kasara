@@ -91,6 +91,7 @@
                             <span class="text-xs font-semibold text-text-primary" style="display:block;word-break:break-word;">{{ item.name }}</span>
                             <span v-if="item.brand" class="text-[10px] text-text-secondary" style="display:inline;">{{ item.brand }}&nbsp;</span>
                             <span v-if="item.storage" class="text-[10px] text-text-primary font-medium" style="display:inline;">{{ item.storage }}{{ !item.storage.toString().toLowerCase().includes('gb') && !item.storage.toString().toLowerCase().includes('tb') ? ' GB' : '' }}&nbsp;</span>
+                            <span v-if="item.color && item.color !== '-'" class="text-[10px] text-primary-500 font-medium" style="display:inline;">{{ item.color }}&nbsp;</span>
                             <span v-if="item.condition" class="text-[9px] font-semibold" style="display:inline;"
                               :class="item.condition === 'new' ? 'text-emerald-600' : item.condition === 'ex_ibox' ? 'text-purple-600' : 'text-amber-600'">
                               {{ item.condition === 'new' ? 'Baru' : item.condition === 'ex_ibox' ? 'Ex iBox' : 'Second' }}
@@ -436,6 +437,7 @@ const handleCopyText = async () => {
     if (item.brand) parts.push(item.brand)
     parts.push(item.name)
     if (item.ram || item.storage) parts.push(`${[item.ram, item.storage].filter(Boolean).join('/')} GB`)
+    if (item.color && item.color !== '-') parts.push(item.color)
     if (item.imei && item.imei !== '-') parts.push(`IMEI: ${item.imei}`)
     parts.push(formatCurrency(item.price))
     if (item.condition) {

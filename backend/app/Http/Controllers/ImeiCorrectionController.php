@@ -143,6 +143,7 @@ class ImeiCorrectionController extends Controller
                     'brand_id' => $brandId,
                     'brand_name' => $brandName,
                     'storage' => $productDetail->storage ?? '-',
+                    'color' => $productDetail->color ?? null,
                     'condition' => $productDetail->condition ?? 'second',
                     'status' => $productDetail->status ?? 'available',
                     'is_deleted' => $productDetail->trashed(),

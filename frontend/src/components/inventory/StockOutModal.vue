@@ -1042,10 +1042,10 @@ async function submitStockOut(pin = null) {
                                                 </p>
                                             </div>
                                         </div>
-                                        <span v-if="item.type !== 'non-hp'"
-                                            class="text-xs font-mono bg-surface-700 px-2 py-0.5 rounded text-text-secondary">{{
-                                                item.imei
-                                            }}</span>
+                                        <div v-if="item.type !== 'non-hp'" class="flex flex-wrap items-center gap-1.5">
+                                            <span v-if="item.color" class="text-[10px] font-semibold bg-primary-500/15 text-primary-300 px-2 py-0.5 rounded">{{ item.color }}</span>
+                                            <span class="text-xs font-mono bg-surface-700 px-2 py-0.5 rounded text-text-secondary">{{ item.imei }}</span>
+                                        </div>
                                     </div>
                                     <div v-if="item.type === 'non-hp'" class="w-full md:w-1/2 mt-2">
                                         <label class="text-[10px] text-text-secondary block mb-1">Qty Kirim</label>
@@ -1086,8 +1086,10 @@ async function submitStockOut(pin = null) {
                                                 <p class="text-[10px] text-text-secondary">{{ item.product?.brand }}</p>
                                             </div>
                                         </div>
-                                        <span v-if="item.type !== 'non-hp'"
-                                            class="text-xs font-mono bg-surface-700 px-2 rounded">{{ item.imei }}</span>
+                                        <div v-if="item.type !== 'non-hp'" class="flex flex-wrap items-center gap-1.5">
+                                            <span v-if="item.color" class="text-[10px] font-semibold bg-primary-500/15 text-primary-300 px-2 py-0.5 rounded">{{ item.color }}</span>
+                                            <span class="text-xs font-mono bg-surface-700 px-2 rounded">{{ item.imei }}</span>
+                                        </div>
                                     </div>
                                     <div v-if="item.type === 'non-hp'" class="w-full md:w-1/2">
                                         <label class="text-[10px] text-text-secondary block mb-1">Qty Hapus</label>
@@ -1137,8 +1139,10 @@ async function submitStockOut(pin = null) {
                                                 <p class="font-medium text-sm text-white">{{ item.product?.name }}</p>
                                             </div>
                                         </div>
-                                        <span v-if="item.type !== 'non-hp'"
-                                            class="text-xs font-mono bg-surface-700 px-2 rounded">{{ item.imei }}</span>
+                                        <div v-if="item.type !== 'non-hp'" class="flex flex-wrap items-center gap-1.5">
+                                            <span v-if="item.color" class="text-[10px] font-semibold bg-primary-500/15 text-primary-300 px-2 py-0.5 rounded">{{ item.color }}</span>
+                                            <span class="text-xs font-mono bg-surface-700 px-2 rounded">{{ item.imei }}</span>
+                                        </div>
                                     </div>
                                     <div v-if="item.type === 'non-hp'" class="w-full md:w-1/2">
                                         <label class="text-[10px] text-text-secondary block mb-1">Qty Retur</label>
@@ -1212,10 +1216,12 @@ async function submitStockOut(pin = null) {
                                 <div class="space-y-3">
                                     <div v-for="(item, idx) in props.selectedItems" :key="item.id"
                                         class="bg-surface-800 p-3 rounded-xl">
-                                        <div class="flex justify-between items-center mb-2">
+                                        <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
                                             <span class="text-sm font-medium">{{ item.product?.name }}</span>
-                                            <span v-if="item.type !== 'non-hp'" class="text-xs font-mono">{{ item.imei
-                                                }}</span>
+                                            <div v-if="item.type !== 'non-hp'" class="flex flex-wrap items-center gap-1.5">
+                                                <span v-if="item.color" class="text-[10px] font-semibold bg-primary-500/15 text-primary-300 px-2 py-0.5 rounded">{{ item.color }}</span>
+                                                <span class="text-xs font-mono">{{ item.imei }}</span>
+                                            </div>
                                         </div>
                                         <div class="flex gap-3">
                                             <div v-if="item.type === 'non-hp'" class="w-1/3">
@@ -1298,7 +1304,10 @@ async function submitStockOut(pin = null) {
                                         <input type="number" v-model="item.out_quantity"
                                             class="w-16 bg-surface-900 border p-1 text-center" />
                                     </div>
-                                    <span v-else class="text-xs">{{ item.imei }}</span>
+                                    <div v-else class="flex flex-wrap items-center gap-1.5">
+                                        <span v-if="item.color" class="text-[10px] font-semibold bg-primary-500/15 text-primary-300 px-2 py-0.5 rounded">{{ item.color }}</span>
+                                        <span class="text-xs font-mono">{{ item.imei }}</span>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -1333,7 +1342,10 @@ async function submitStockOut(pin = null) {
                                         <span class="text-[10px] font-bold text-red-400">{{ idx + 1 }}.</span>
                                         <span class="text-xs font-medium text-white">{{ item.product?.name }}</span>
                                     </div>
-                                    <span v-if="item.type !== 'non-hp'" class="text-[10px] font-mono bg-red-500/10 px-1.5 rounded text-red-400">{{ item.imei }}</span>
+                                    <div v-if="item.type !== 'non-hp'" class="flex flex-wrap items-center gap-1.5">
+                                        <span v-if="item.color" class="text-[10px] font-semibold bg-primary-500/15 text-primary-300 px-1.5 py-0.5 rounded">{{ item.color }}</span>
+                                        <span class="text-[10px] font-mono bg-red-500/10 px-1.5 rounded text-red-400">{{ item.imei }}</span>
+                                    </div>
                                     <div v-else class="flex gap-1 items-center">
                                         <input type="number" v-model="item.out_quantity" class="w-12 bg-surface-900 border border-surface-700 p-1 text-center text-xs" />
                                         <span class="text-[10px] text-text-secondary">Pcs</span>

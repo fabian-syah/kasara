@@ -483,8 +483,9 @@ const handleVoid = async (item) => {
                             </td>
                             <td class="px-6 py-4" v-if="activeTab === 'hp'">
                                 <div class="font-mono text-xs bg-surface-900 px-2 py-1 rounded inline-block mb-1">{{ item.imei }}</div>
-                                <div class="text-xs text-text-secondary flex gap-2">
+                                <div class="text-xs text-text-secondary flex flex-wrap gap-2">
                                     <span v-if="item.ram || item.storage">{{ [item.ram, item.storage].filter(Boolean).join('/') }}</span>
+                                    <span v-if="item.color && item.color !== '-'" class="text-text-primary font-medium">{{ item.color }}</span>
                                     <span class="capitalize" :class="item.condition === 'new' ? 'text-green-400' : 'text-amber-400'">{{ item.condition }}</span>
                                 </div>
                             </td>

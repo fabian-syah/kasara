@@ -1259,8 +1259,10 @@ onMounted(() => {
                                         <p class="font-black text-neutral-900 dark:text-white">{{ getBrandName(item) }} {{ item.product?.name
                                             }}</p>
                                         <p
-                                            class="text-[10px] font-mono font-bold text-text-secondary mt-1 tracking-widest">
-                                            {{ item.imei }}</p>
+                                            class="text-[10px] font-mono font-bold text-text-secondary mt-1 tracking-widest flex flex-wrap items-center gap-1.5">
+                                            <span>{{ item.imei }}</span>
+                                            <span v-if="item.color && item.color !== '-'" class="font-sans px-1.5 py-0.2 rounded bg-surface-700 text-text-primary tracking-normal">{{ item.color }}</span>
+                                        </p>
                                         <!-- Rejection Note Input -->
                                         <textarea v-if="!receiveForm.accepted_items.includes(item.id)"
                                             v-model="receiveForm.items_rejection[item.id]" @click.stop
@@ -1384,7 +1386,7 @@ onMounted(() => {
                                         </p>
                                         <p class="text-[10px] font-mono font-bold text-text-secondary mt-1">{{ item.imei
                                             }}</p>
-                                        <div class="flex gap-2 mt-2">
+                                        <div class="flex flex-wrap gap-2 mt-2">
                                             <span
                                                 class="px-2 py-0.5 rounded bg-surface-700 text-[10px] font-black text-text-secondary uppercase">
                                                 {{ item.condition }}
@@ -1392,6 +1394,10 @@ onMounted(() => {
                                             <span
                                                 class="px-2 py-0.5 rounded bg-surface-700 text-[10px] font-black text-text-secondary uppercase">
                                                 {{ formatCapacity(item.ram, item.storage) }}
+                                            </span>
+                                            <span v-if="item.color && item.color !== '-'"
+                                                class="px-2 py-0.5 rounded bg-surface-700 text-[10px] font-black text-text-primary">
+                                                {{ item.color }}
                                             </span>
                                         </div>
                                     </div>
@@ -1470,7 +1476,7 @@ onMounted(() => {
                                 <div class="flex justify-between items-center">
                                     <div>
                                         <p class="font-black text-neutral-900 dark:text-white text-sm">{{ item.product?.name || item.product_name }}</p>
-                                        <p class="text-[11px] font-mono text-text-secondary mt-0.5">IMEI: {{ item.imei || '-' }}</p>
+                                        <p class="text-[11px] font-mono text-text-secondary mt-0.5">IMEI: {{ item.imei || '-' }}<template v-if="item.color && item.color !== '-'"> • {{ item.color }}</template></p>
                                     </div>
                                     <span class="px-2.5 py-1 rounded bg-red-500/10 text-red-500 text-[10px] font-black uppercase">Ditolak</span>
                                 </div>

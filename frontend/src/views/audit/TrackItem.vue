@@ -46,8 +46,9 @@
                     <tbody class="bg-white dark:!bg-surface-800 divide-y divide-gray-200 dark:divide-surface-700">
                         <tr v-for="item in results" :key="item.id"
                             class="hover:bg-gray-50 dark:hover:bg-surface-700/50">
-                            <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-white">{{
-                                item.name }}
+                            <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-white">
+                                <div>{{ item.name }}</div>
+                                <div v-if="item.color && item.color !== '-'" class="text-[11px] text-gray-500 dark:text-gray-400 font-normal">{{ item.color }}</div>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400 font-mono">
                                 {{ item.imei }}</td>

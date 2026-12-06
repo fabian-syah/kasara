@@ -102,6 +102,7 @@
                                             <td class="px-4 py-2 text-center font-bold text-gray-500 dark:text-gray-400 print:!text-black print:!bg-white">{{ index + 1 }}</td>
                                             <td class="px-4 py-2 font-bold text-black dark:text-white print:!text-black uppercase print:!bg-white">
                                                 {{ item.name }}
+                                                <span v-if="item.color" class="ml-1.5 text-[10px] font-semibold text-primary-600 dark:text-primary-400 print:!text-black">({{ item.color }})</span>
                                             </td>
                                             <td v-if="hasImeiItems" class="px-4 py-2 font-mono font-bold text-gray-700 dark:text-gray-300 print:!text-black text-[11px] print:!bg-white">{{ item.imei }}</td>
                                             <td class="px-4 py-2 font-bold text-gray-700 dark:text-gray-300 print:!text-black uppercase text-[10px] print:!bg-white">{{ item.condition }}</td>
@@ -284,6 +285,7 @@ const allItems = computed(() => {
         items.push({
             name: name || '-',
             imei: hp.imei || '-',
+            color: hp.color || '',
             condition: hp.condition === 'new' ? 'Baru' : (hp.condition === 'ex_ibox' ? 'Ex iBox' : (hp.condition === 'second' ? 'Second' : (hp.condition || '-'))),
             qty: 1
         });

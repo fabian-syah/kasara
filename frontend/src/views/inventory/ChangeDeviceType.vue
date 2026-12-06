@@ -551,6 +551,9 @@ onMounted(async () => {
                             <span class="inline-block px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-surface-700 text-text-primary border border-surface-600">
                                 IMEI: {{ deviceData.imei }}
                             </span>
+                            <span v-if="deviceData.color && deviceData.color !== '-'" class="inline-block px-2.5 py-1 rounded-lg text-xs font-bold bg-surface-700/80 text-text-primary border border-surface-600">
+                                {{ deviceData.color }}
+                            </span>
                             <span class="inline-block px-2.5 py-1 rounded-lg text-xs font-bold border" :class="conditionBadgeClass(deviceData.condition)">
                                 {{ formatCondition(deviceData.condition) }}
                             </span>

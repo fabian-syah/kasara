@@ -469,7 +469,10 @@ watch(
                                             </span>
                                         </div>
                                         <p class="text-sm font-semibold text-text-primary mt-0.5 truncate">{{ result.product_name }}</p>
-                                        <p class="text-[11px] text-text-secondary font-mono">{{ result.imei }}</p>
+                                        <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                            <p class="text-[11px] text-text-secondary font-mono">{{ result.imei }}</p>
+                                            <span v-if="result.color && result.color !== '-'" class="px-1.5 py-0.2 rounded text-[10px] bg-surface-700/70 text-text-primary font-medium">{{ result.color }}</span>
+                                        </div>
                                     </div>
                                     <div class="text-[10px] sm:text-xs text-text-secondary text-right shrink-0 whitespace-nowrap">
                                         {{ formatDate(result.created_at) }}
@@ -573,7 +576,10 @@ watch(
                                             <span class="badge-xs bg-primary-500/10 text-primary-700 dark:text-emerald-300 border-primary-500/20 font-bold">KOREKSI SPESIFIKASI HP</span>
                                         </div>
                                         <p class="text-sm font-bold text-text-primary mt-0.5 truncate">Perubahan Tipe / Kapasitas Unit</p>
-                                        <p class="text-[11px] text-text-secondary font-mono">{{ result.imei }}</p>
+                                        <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                            <p class="text-[11px] text-text-secondary font-mono">{{ result.imei }}</p>
+                                            <span v-if="result.color && result.color !== '-'" class="px-1.5 py-0.2 rounded text-[10px] bg-surface-700/70 text-text-primary font-medium">{{ result.color }}</span>
+                                        </div>
                                     </div>
                                     <div class="text-[10px] sm:text-xs text-text-secondary text-right shrink-0 whitespace-nowrap">
                                         {{ formatDate(result.created_at) }}
@@ -707,6 +713,7 @@ watch(
                                                     <div class="flex items-center gap-2 mt-0.5 flex-wrap">
                                                         <span v-if="item.imei && item.imei !== '-'" class="text-[10px] text-text-secondary font-mono">{{ item.imei }}</span>
                                                         <span v-else class="text-[10px] text-text-secondary">Qty: {{ item.quantity }}</span>
+                                                        <span v-if="item.color && item.color !== '-'" class="text-[9px] px-1.5 py-0.5 rounded bg-surface-700/80 text-text-primary font-medium">{{ item.color }}</span>
                                                         <span v-if="item.distributor_name || item.supplier_name" class="text-[9px] px-1.5 py-0.5 rounded bg-surface-700 text-primary-400 font-medium">{{ item.distributor_name || item.supplier_name }}</span>
                                                         <span v-if="item.source_label" class="text-[9px] px-1.5 py-0.5 rounded font-bold border" :class="getSourceBadgeClass(item.source_type)">
                                                             {{ item.source_label }}

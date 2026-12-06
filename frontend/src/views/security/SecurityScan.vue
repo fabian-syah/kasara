@@ -433,6 +433,10 @@ onMounted(() => {
                                         <span class="text-text-secondary">Storage:</span>
                                         <span class="text-text-primary ml-1">{{ item.storage }}</span>
                                     </div>
+                                    <div v-if="item.color && item.color !== '-'">
+                                        <span class="text-text-secondary">Warna:</span>
+                                        <span class="text-text-primary ml-1">{{ item.color }}</span>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -641,7 +645,7 @@ onMounted(() => {
                                 <td class="border border-black px-3 py-2 align-middle uppercase" style="vertical-align: middle;">
                                     {{ item.brand || item.brand_name || item.product?.brand || '' }} {{
                                         item.product_name || item.product?.name || '' }} <span v-if="item.storage">{{
-                                        item.storage }}</span>
+                                        item.storage }}</span><span v-if="item.color && item.color !== '-'"> ({{ item.color }})</span>
                                 </td>
                                 <td class="border border-black px-3 py-2 align-middle uppercase" style="vertical-align: middle;">
                                     <template v-if="item.imei && item.imei !== '-'">{{ item.imei }}</template>

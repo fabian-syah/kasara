@@ -921,9 +921,10 @@
                                                     {{ detail.distributor }}
                                                 </span>
                                             </div>
-                                            <div class="text-[10px] text-text-secondary font-mono flex items-center gap-1.5">
+                                            <div class="text-[10px] text-text-secondary font-mono flex flex-wrap items-center gap-1.5">
                                                 <span v-if="detail.imei && detail.imei !== '-'">IMEI: {{ detail.imei }}</span>
                                                 <span v-if="detail.storage">{{ detail.storage }}</span>
+                                                <span v-if="detail.color && detail.color !== '-'" class="font-sans px-1.5 py-0.2 rounded bg-surface-100 dark:bg-surface-700 text-text-primary">{{ detail.color }}</span>
                                             </div>
                                         </div>
                                         <div v-if="item.items.length > 2" class="text-[10px] text-primary-600 dark:text-primary-400 font-bold">
@@ -1041,9 +1042,10 @@
                                     {{ detail.distributor }}
                                 </span>
                             </div>
-                            <div class="text-[10px] text-text-secondary font-mono">
+                            <div class="text-[10px] text-text-secondary font-mono flex flex-wrap items-center gap-1">
                                 <span v-if="detail.imei && detail.imei !== '-'">IMEI: {{ detail.imei }}</span>
                                 <span v-if="detail.storage"> • {{ detail.storage }}</span>
+                                <span v-if="detail.color && detail.color !== '-'" class="font-sans px-1.5 py-0.2 rounded bg-surface-100 dark:bg-surface-700 text-text-primary">{{ detail.color }}</span>
                             </div>
                         </div>
                         <div v-if="item.items.length > 2" class="text-[10px] text-primary-600 dark:text-primary-400 font-bold pl-2">
@@ -1232,9 +1234,10 @@
                                                         class="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-50 dark:bg-purple-900/20 text-purple-700 dark:text-purple-300 font-bold text-[9px] border border-purple-200 dark:border-purple-800/40">
                                                         <span>📦 {{ detail.bundle_name }}</span>
                                                     </div>
-                                                    <div class="text-[10px] text-text-secondary font-mono">
+                                                    <div class="text-[10px] text-text-secondary font-mono flex flex-wrap items-center gap-1">
                                                         <span v-if="detail.imei && detail.imei !== '-'">IMEI: {{ detail.imei }}</span>
                                                         <span v-if="detail.brand"> • {{ detail.brand }}</span>
+                                                        <span v-if="detail.color && detail.color !== '-'"> • {{ detail.color }}</span>
                                                         <span v-if="detail.condition && detail.condition !== '-'"> • {{ formatConditionLabel(detail.condition) }}</span>
                                                     </div>
                                                 </td>
@@ -1270,8 +1273,9 @@
                                                 Qty: {{ detail.qty }}
                                             </span>
                                         </div>
-                                        <div class="text-[10px] text-text-secondary font-mono">
+                                        <div class="text-[10px] text-text-secondary font-mono flex flex-wrap items-center gap-1">
                                             <span v-if="detail.imei && detail.imei !== '-'">IMEI: {{ detail.imei }}</span>
+                                            <span v-if="detail.color && detail.color !== '-'"> • {{ detail.color }}</span>
                                             <span v-if="detail.condition && detail.condition !== '-'"> • {{ formatConditionLabel(detail.condition) }}</span>
                                             <span v-if="detail.distributor && detail.distributor !== '-'"> • Dist: {{ detail.distributor }}</span>
                                         </div>

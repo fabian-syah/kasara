@@ -280,9 +280,12 @@ onMounted(() => {
                                         <p class="text-xs font-mono font-black text-text-secondary tracking-[0.2em] pt-1 opacity-70">
                                             {{ item.imei }}
                                         </p>
-                                        <div class="flex items-center gap-2 pt-2">
+                                        <div class="flex flex-wrap items-center gap-2 pt-2">
                                             <span v-if="item.ram || item.storage" class="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-400 text-[10px] font-black border border-purple-500/10 uppercase">
                                                 {{ item.ram }}/{{ item.storage }}
+                                            </span>
+                                            <span v-if="item.color && item.color !== '-'" class="px-2 py-0.5 rounded-md bg-surface-700 text-text-primary text-[10px] font-black border border-surface-600">
+                                                {{ item.color }}
                                             </span>
                                             <span v-if="item.condition" class="px-2 py-0.5 rounded-md bg-surface-700 text-text-secondary text-[10px] font-black border border-surface-600 uppercase tracking-widest">
                                                 {{ formatCondition(item.condition) }}

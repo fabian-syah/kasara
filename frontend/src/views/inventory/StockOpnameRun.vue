@@ -2684,6 +2684,9 @@ onUnmounted(() => {
                                     <span v-if="it.storage && it.storage !== '-'" class="px-1.5 py-0.5 rounded bg-surface-700/60 text-[10px] font-mono font-bold text-text-primary border border-surface-600/40">
                                         {{ it.storage }}
                                     </span>
+                                    <span v-if="it.color && it.color !== '-'" class="px-1.5 py-0.5 rounded bg-surface-700/80 text-[10px] font-bold text-text-primary border border-surface-600/40">
+                                        {{ it.color }}
+                                    </span>
                                     <span class="px-1.5 py-0.5 rounded text-[10px] font-black"
                                         :class="it.condition === 'new' 
                                             ? 'bg-primary-500/15 text-primary-800 dark:text-emerald-300 border border-primary-500/30' 
@@ -3024,8 +3027,12 @@ onUnmounted(() => {
                         <div class="text-sm font-bold text-neutral-900 dark:text-white">
                             {{ lookupResult.item.brand }} {{ lookupResult.item.product_name }}
                         </div>
-                        <div class="text-text-secondary text-[11px] flex items-center gap-2">
+                        <div class="text-text-secondary text-[11px] flex flex-wrap items-center gap-2">
                             <span>Storage: {{ lookupResult.item.storage }}</span>
+                            <template v-if="lookupResult.item.color && lookupResult.item.color !== '-'">
+                                <span>•</span>
+                                <span>Warna: <strong class="text-neutral-900 dark:text-white">{{ lookupResult.item.color }}</strong></span>
+                            </template>
                             <span>•</span>
                             <span>Status: <strong class="text-neutral-900 dark:text-white">{{ lookupResult.item.status }}</strong></span>
                         </div>

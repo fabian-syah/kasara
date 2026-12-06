@@ -331,7 +331,9 @@ onMounted(() => fetchHistory(1));
                                             <span v-if="getBrandName(item)" class="text-green-500 opacity-80 mr-1">[{{ getBrandName(item) }}]</span>
                                             {{ item.product?.name }}
                                         </p>
-                                        <p class="text-xs font-mono font-bold text-text-secondary tracking-widest pt-1">{{ item.imei }}</p>
+                                        <p class="text-xs font-mono font-bold text-text-secondary tracking-widest pt-1">
+                                            {{ item.imei }}<span v-if="item.color && item.color !== '-'" class="font-sans ml-2 px-1.5 py-0.5 rounded bg-surface-700 text-text-primary text-[10px] tracking-normal">{{ item.color }}</span>
+                                        </p>
                                     </div>
                                     <CheckCircle2 :size="24" class="text-green-500 shrink-0 opacity-40" />
                                 </div>
@@ -358,7 +360,9 @@ onMounted(() => fetchHistory(1));
                                             <span v-if="getBrandName(item)" class="text-red-500 opacity-60 mr-1">[{{ getBrandName(item) }}]</span>
                                             {{ item.product?.name }}
                                         </p>
-                                        <p class="text-xs font-mono font-bold text-text-secondary tracking-widest leading-none">{{ item.imei }}</p>
+                                        <p class="text-xs font-mono font-bold text-text-secondary tracking-widest leading-none">
+                                            {{ item.imei }}<span v-if="item.color && item.color !== '-'" class="font-sans ml-2 px-1.5 py-0.5 rounded bg-surface-700 text-text-primary text-[10px] tracking-normal">{{ item.color }}</span>
+                                        </p>
                                     </div>
                                     <X :size="24" class="text-red-500" />
                                 </div>

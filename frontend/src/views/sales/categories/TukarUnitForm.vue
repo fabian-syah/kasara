@@ -845,8 +845,8 @@ async function submitUnitExchange(pin = null) {
                                         <span class="font-black text-sm text-text-primary">[{{ item.product?.brand || '-' }}] {{ item.product?.name || item.name }}</span>
                                         <span class="text-[10px] font-black px-2 py-0.5 bg-surface-200 dark:bg-surface-700 rounded text-text-secondary uppercase">{{ item.condition || 'SCD' }}</span>
                                     </div>
-                                    <div class="flex justify-between text-[10px] text-text-secondary font-bold">
-                                        <span>{{ item.imei ? 'IMEI: ' + item.imei : 'Stok: ' + (item.stock || item.quantity) }}</span>
+                                    <div class="flex flex-wrap justify-between gap-1 text-[10px] text-text-secondary font-bold">
+                                        <span>{{ item.imei ? 'IMEI: ' + item.imei : 'Stok: ' + (item.stock || item.quantity) }}{{ item.color && item.color !== '-' ? ' • ' + item.color : '' }}</span>
                                         <span class="text-primary-600">Jual: {{ formatCurrency(item.selling_price || item.price) }}</span>
                                     </div>
                                 </div>
@@ -856,7 +856,7 @@ async function submitUnitExchange(pin = null) {
                             class="mt-3 p-4 bg-primary-50 dark:bg-primary-900/10 rounded-xl border border-primary-100 dark:border-primary-800 text-xs font-semibold text-primary-700 dark:text-primary-400">
                             Unit Terpilih: {{ selectedOutgoingItem.product?.name ||
                                 selectedOutgoingItem.name }} ({{
-                                selectedOutgoingItem.imei || 'Non-IMEI' }})
+                                selectedOutgoingItem.imei || 'Non-IMEI' }}<template v-if="selectedOutgoingItem.color && selectedOutgoingItem.color !== '-'"> • {{ selectedOutgoingItem.color }}</template>)
                             <br/>
                             Harga Jual (Sistem): Rp {{ formatNumber(selectedOutgoingItem.selling_price || selectedOutgoingItem.price) }}
                         </p>

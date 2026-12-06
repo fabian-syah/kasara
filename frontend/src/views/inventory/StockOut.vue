@@ -1029,7 +1029,8 @@ onMounted(() => {
                                     <span v-else class="text-text-secondary">-</span>
                                 </td>
                                 <td class="p-4">
-                                    <span class="font-mono text-sm text-text-primary">{{ item.imei }}</span>
+                                    <div class="font-mono text-sm text-text-primary">{{ item.imei }}</div>
+                                    <div v-if="item.color && item.color !== '-'" class="text-[11px] text-text-secondary mt-0.5">{{ item.color }}</div>
                                 </td>
                                 <td class="p-4 text-right">
                                     <span class="text-text-secondary text-sm">{{ formatCurrency(item.cost_price)
@@ -1428,6 +1429,7 @@ onMounted(() => {
                             class="bg-surface-700 px-3 py-2 rounded-xl text-sm flex items-center gap-2">
                             <Smartphone :size="14" />
                             <span class="font-mono text-xs">{{ item.imei }}</span>
+                            <span v-if="item.color && item.color !== '-'" class="text-[11px] text-text-secondary">({{ item.color }})</span>
                         </div>
                     </div>
                 </div>

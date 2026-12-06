@@ -80,7 +80,7 @@
                     <!-- HP / IMEI -->
                     <div v-for="(hp, idx) in item.stock_out.items" :key="'hp-'+idx" class="flex flex-col mb-2 pb-2 border-b border-surface-700/50 last:border-0 last:mb-0 last:pb-0">
                       <span class="text-xs font-semibold text-text-primary">
-                        {{ hp.product?.brand || 'Brand' }} {{ hp.product?.name }} {{ hp.product?.storage ? (hp.product.storage + 'GB') : '' }}
+                        {{ hp.product?.brand || 'Brand' }} {{ hp.product?.name }} {{ hp.product?.storage ? (hp.product.storage + 'GB') : '' }}<template v-if="hp.color && hp.color !== '-'"> • {{ hp.color }}</template>
                       </span>
                       <div class="flex items-center gap-2 mt-0.5">
                         <span class="text-[10px] px-1.5 py-0.5 rounded bg-surface-900 text-text-secondary font-mono">
@@ -262,7 +262,7 @@
                             <tr v-for="(chk, idx) in getMergedPdfItems(selectedPdfItem)" :key="'chk-' + idx">
                                 <td class="border border-black px-2 py-2 text-center align-middle" style="vertical-align: middle;">{{ idx + 1 }}</td>
                                 <td class="border border-black px-3 py-2 align-middle uppercase" style="vertical-align: middle;">
-                                    {{ chk.brand || '' }} {{ chk.product_name || '' }}
+                                    {{ chk.brand || '' }} {{ chk.product_name || '' }}<template v-if="chk.color && chk.color !== '-'"> ({{ chk.color }})</template>
                                 </td>
                                 <td class="border border-black px-3 py-2 align-middle uppercase" style="vertical-align: middle;">
                                     {{ chk.imei || '-' }}

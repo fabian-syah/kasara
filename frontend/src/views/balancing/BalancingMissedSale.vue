@@ -691,6 +691,9 @@ onMounted(() => {
                                                     :class="item.condition === 'new' ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600' : 'bg-amber-50 dark:bg-amber-900/20 text-amber-600'">
                                                     {{ item.condition || 'Second' }}
                                                 </span>
+                                                <span v-if="item.color && item.color !== '-'" class="text-[10px] px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 font-medium">
+                                                    {{ item.color }}
+                                                </span>
                                             </div>
                                         </div>
                                     </td>

@@ -533,6 +533,7 @@ class BalancingController extends Controller
                         'name' => $hp->product?->name ?? 'HP',
                         'brand' => $hp->product?->brand ?? '-',
                         'imei' => $hp->imei ?? '-',
+                        'color' => $hp->color ?? null,
                         'price' => (float) ($hp->pivot->selling_price ?? $hp->selling_price ?? 0),
                         'quantity' => 1,
                     ];

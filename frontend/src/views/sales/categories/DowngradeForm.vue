@@ -807,7 +807,7 @@ async function submitDowngrade(pin = null) {
                                         <span class="text-[10px] font-black px-2 py-0.5 bg-surface-200 dark:bg-surface-700 rounded text-text-secondary uppercase">{{ item.condition || 'SCD' }}</span>
                                     </div>
                                     <div class="flex justify-between text-[10px] text-text-secondary font-bold">
-                                        <span>{{ item.imei ? 'IMEI: ' + item.imei : 'Stok: ' + (item.stock || item.quantity) }}</span>
+                                        <span>{{ item.imei ? 'IMEI: ' + item.imei : 'Stok: ' + (item.stock || item.quantity) }}{{ item.color && item.color !== '-' ? ' • ' + item.color : '' }}</span>
                                         <span class="text-primary-600">Modal: {{ formatCurrency(item.cost_price) }}</span>
                                     </div>
                                 </div>
@@ -815,7 +815,7 @@ async function submitDowngrade(pin = null) {
                         </div>
                         <div v-if="selectedOutgoingDowngrade" class="mt-3 p-4 bg-primary-50 dark:bg-primary-900/10 rounded-xl border border-primary-100 dark:border-primary-800 space-y-1">
                             <p class="text-[10px] font-black text-primary-600 uppercase tracking-widest">Detail Terpilih:</p>
-                            <p class="text-xs font-bold text-primary-700 dark:text-primary-300">{{ selectedOutgoingDowngrade.product?.name || selectedOutgoingDowngrade.name }} ({{ selectedOutgoingDowngrade.storage || '-' }})</p>
+                            <p class="text-xs font-bold text-primary-700 dark:text-primary-300">{{ selectedOutgoingDowngrade.product?.name || selectedOutgoingDowngrade.name }} ({{ selectedOutgoingDowngrade.storage || '-' }}<template v-if="selectedOutgoingDowngrade.color && selectedOutgoingDowngrade.color !== '-'"> • {{ selectedOutgoingDowngrade.color }}</template>)</p>
                             <p class="text-[10px] font-mono text-primary-600/70">{{ selectedOutgoingDowngrade.imei || 'Non-IMEI' }} | Modal: Rp {{ formatNumber(selectedOutgoingDowngrade.cost_price) }}</p>
                         </div>
                     </div>

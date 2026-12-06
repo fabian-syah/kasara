@@ -412,6 +412,9 @@ const selectOutgoingUnit = (item) => {
                                             : 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/20'">
                                         {{ item.condition || 'Second' }}
                                     </span>
+                                    <span v-if="item.color && item.color !== '-'" class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-surface-100 dark:bg-surface-800 text-text-primary border border-surface-200 dark:border-surface-700">
+                                        {{ item.color }}
+                                    </span>
                                 </div>
                             </td>
                             <td class="px-6 py-2">
@@ -482,6 +485,9 @@ const selectOutgoingUnit = (item) => {
                                     </span>
                                     <span v-if="item.ram || item.storage" class="text-[9px] font-bold text-text-secondary bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded">
                                         {{ item.ram ? item.ram + '/' : '' }}{{ item.storage || '-' }}
+                                    </span>
+                                    <span v-if="item.color && item.color !== '-'" class="text-[9px] font-bold text-text-primary bg-surface-100 dark:bg-surface-800 px-1.5 py-0.5 rounded border border-surface-200 dark:border-surface-700">
+                                        {{ item.color }}
                                     </span>
                                     <span class="text-[9px] uppercase px-1.5 py-0.5 rounded font-black border"
                                         :class="item.condition === 'new' 

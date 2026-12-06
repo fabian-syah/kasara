@@ -1807,7 +1807,7 @@ watch(() => filters.value.executor_role, () => {
                                     <div v-for="it in getSessionAllImeis(rec)" :key="it.id" class="p-2 rounded-lg bg-white dark:bg-surface-800 border border-gray-200/60 dark:border-surface-600 text-xs flex items-center justify-between">
                                         <div>
                                             <div class="font-mono font-bold text-text-primary">{{ it.imei }}</div>
-                                            <div class="text-[10px] text-text-secondary">{{ it.product_name }} • {{ it.storage || '-' }}</div>
+                                            <div class="text-[10px] text-text-secondary">{{ it.product_name }} • {{ it.storage || '-' }}<template v-if="it.color && it.color !== '-'"> • {{ it.color }}</template></div>
                                         </div>
                                         <div class="flex items-center gap-1.5">
                                             <span v-if="it.is_excess" class="text-[10px] font-bold text-amber-700 bg-amber-50 dark:bg-amber-950/60 px-1.5 py-0.5 rounded">Lebih ⚠️</span>
@@ -2005,7 +2005,7 @@ watch(() => filters.value.executor_role, () => {
                                                         class="p-2.5 rounded-xl bg-white dark:bg-surface-800 border border-purple-100 dark:border-purple-900/60 shadow-xs flex items-center justify-between gap-2">
                                                         <div class="space-y-0.5">
                                                             <div class="font-mono font-bold text-xs text-text-primary">{{ it.imei }}</div>
-                                                            <div class="text-[10px] text-text-secondary">{{ it.product_name }} • {{ it.storage || '-' }} ({{ it.condition === 'new' ? 'Baru' : (it.condition === 'ex_ibox' ? 'Ex iBox' : 'Second') }})</div>
+                                                            <div class="text-[10px] text-text-secondary">{{ it.product_name }} • {{ it.storage || '-' }}<template v-if="it.color && it.color !== '-'"> • {{ it.color }}</template> ({{ it.condition === 'new' ? 'Baru' : (it.condition === 'ex_ibox' ? 'Ex iBox' : 'Second') }})</div>
                                                         </div>
                                                         <div class="flex items-center gap-1 shrink-0">
                                                             <span v-if="it.is_excess" class="text-[10px] font-bold text-amber-700 bg-amber-50 dark:bg-amber-950/60 px-1.5 py-0.5 rounded">
@@ -2173,6 +2173,7 @@ watch(() => filters.value.executor_role, () => {
                                             <th class="py-2.5 px-3">Tipe & Brand</th>
                                             <th class="py-2.5 px-3">Nomor IMEI</th>
                                             <th class="py-2.5 px-3 text-center">Kapasitas</th>
+                                            <th class="py-2.5 px-3 text-center">Warna</th>
                                             <th class="py-2.5 px-3 text-center">Kondisi</th>
                                             <th class="py-2.5 px-3 text-center">Status Fisik</th>
                                             <th class="py-2.5 px-3">Catatan</th>
@@ -2180,7 +2181,7 @@ watch(() => filters.value.executor_role, () => {
                                     </thead>
                                     <tbody class="divide-y divide-gray-100 dark:divide-surface-700">
                                         <tr v-if="filteredDetailItems.length === 0">
-                                            <td colspan="7" class="py-8 text-center text-text-secondary italic">
+                                            <td colspan="8" class="py-8 text-center text-text-secondary italic">
                                                 Tidak ada unit IMEI yang cocok dengan pencarian / filter.
                                             </td>
                                         </tr>
@@ -2201,6 +2202,7 @@ watch(() => filters.value.executor_role, () => {
                                                 </div>
                                             </td>
                                             <td class="py-2.5 px-3 text-center font-mono font-semibold">{{ it.storage || '-' }}</td>
+                                            <td class="py-2.5 px-3 text-center text-text-secondary">{{ it.color && it.color !== '-' ? it.color : '-' }}</td>
                                             <td class="py-2.5 px-3 text-center">
                                                 <span class="text-[10px] font-bold px-2 py-0.5 rounded-full"
                                                     :class="it.condition === 'new' ? 'bg-cyan-100 dark:bg-cyan-950/50 text-cyan-800 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-800' : (it.condition === 'ex_ibox' ? 'bg-indigo-100 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800' : 'bg-amber-100 dark:bg-surface-700 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-surface-600')">
@@ -2261,8 +2263,9 @@ watch(() => filters.value.executor_role, () => {
                                         </button>
                                     </div>
 
-                                    <div class="flex items-center justify-between text-[11px] text-text-secondary">
+                                    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-secondary">
                                         <span>Kapasitas: <strong class="text-text-primary">{{ it.storage || '-' }}</strong></span>
+                                        <span v-if="it.color && it.color !== '-'">Warna: <strong class="text-text-primary">{{ it.color }}</strong></span>
                                         <span>Kondisi: <strong class="text-text-primary">{{ it.condition === 'new' ? 'Baru' : (it.condition === 'ex_ibox' ? 'Ex iBox' : 'Second') }}</strong></span>
                                     </div>
 

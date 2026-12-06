@@ -515,6 +515,7 @@
                                     <th class="px-4 py-3">Nama Produk</th>
                                     <th class="px-4 py-3">IMEI</th>
                                     <th class="px-4 py-3">Kapasitas</th>
+                                    <th class="px-4 py-3">Warna</th>
                                     <th class="px-4 py-3">Kondisi</th>
                                     <th class="px-4 py-3 text-center">Qty</th>
                                 </tr>
@@ -527,6 +528,7 @@
                                     <td class="px-4 py-3 text-xs">{{ detail.name }}</td>
                                     <td class="px-4 py-3 text-xs font-mono text-blue-500">{{ detail.imei }}</td>
                                     <td class="px-4 py-3 text-xs">{{ detail.storage }}</td>
+                                    <td class="px-4 py-3 text-xs text-text-secondary">{{ detail.color && detail.color !== '-' ? detail.color : '-' }}</td>
                                     <td class="px-4 py-3 text-xs">
                                         <span v-if="detail.condition && detail.condition !== '-'" class="px-1.5 py-0.5 text-[10px] font-semibold rounded"
                                             :class="detail.condition === 'Baru' ? 'bg-emerald-500/10 text-emerald-500' : detail.condition === 'Ex iBox' ? 'bg-purple-500/10 text-purple-500' : 'bg-amber-500/10 text-amber-500'"

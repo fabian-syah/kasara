@@ -139,8 +139,10 @@ function formatCurrency(value) {
                                             <p class="font-bold text-text-primary text-base truncate">{{
                                                 result.product_name }}</p>
                                         </div>
-                                        <p class="text-sm text-text-secondary font-mono tracking-tight">{{ result.imei
-                                            }}</p>
+                                        <div class="flex flex-wrap items-center gap-2 mt-0.5">
+                                            <p class="text-sm text-text-secondary font-mono tracking-tight">{{ result.imei }}</p>
+                                            <span v-if="result.color && result.color !== '-'" class="px-1.5 py-0.5 rounded text-[10px] bg-surface-100 dark:bg-surface-700 text-text-primary font-medium">{{ result.color }}</span>
+                                        </div>
                                     </div>
                                 </div>
                                 <div
@@ -245,10 +247,13 @@ function formatCurrency(value) {
                                     <div v-for="(item, idx) in result.items" :key="idx"
                                         class="flex items-center gap-3 p-2 bg-surface-50 dark:bg-surface-700/30 rounded-lg">
                                         <Smartphone :size="16" class="text-text-secondary" />
-                                        <div class="flex-1">
+                                        <div class="flex-1 min-w-0">
                                             <p class="text-text-primary text-sm font-medium">{{ item.product_name }}</p>
-                                            <p class="text-text-secondary text-xs"
-                                                v-if="item.imei && item.imei !== '-'">{{ item.imei }}</p>
+                                            <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                                <p class="text-text-secondary text-xs font-mono"
+                                                    v-if="item.imei && item.imei !== '-'">{{ item.imei }}</p>
+                                                <span v-if="item.color && item.color !== '-'" class="px-1.5 py-0.2 rounded text-[10px] bg-surface-200 dark:bg-surface-700 text-text-primary font-medium">{{ item.color }}</span>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>

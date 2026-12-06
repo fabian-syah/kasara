@@ -1017,8 +1017,8 @@ async function submitTukarTambah(pin = null) {
                                         <span class="font-black text-sm text-text-primary">[{{ item.product?.brand || '-' }}] {{ item.product?.name || item.name }}</span>
                                         <span class="text-[10px] font-black px-2 py-0.5 bg-surface-200 dark:bg-surface-700 rounded text-text-secondary uppercase">{{ item.condition || 'SCD' }}</span>
                                     </div>
-                                    <div class="flex justify-between text-[10px] text-text-secondary font-bold">
-                                        <span>{{ item.imei ? 'IMEI: ' + item.imei : 'Stok: ' + (item.stock || item.quantity) }}</span>
+                                    <div class="flex flex-wrap justify-between gap-1 text-[10px] text-text-secondary font-bold">
+                                        <span>{{ item.imei ? 'IMEI: ' + item.imei : 'Stok: ' + (item.stock || item.quantity) }}{{ item.color && item.color !== '-' ? ' • ' + item.color : '' }}</span>
                                         <span class="text-primary-600">Jual: {{ formatCurrency(item.selling_price || item.price) }}</span>
                                     </div>
                                 </div>
@@ -1030,7 +1030,7 @@ async function submitTukarTambah(pin = null) {
                                     <X :size="20" />
                                 </button>
                                 <p class="text-xs font-black text-primary-700 dark:text-primary-400 mb-4 pr-6">
-                                    {{ outItem.item?.product?.name || outItem.item?.name }} ({{ outItem.item?.imei || 'Non-IMEI' }})
+                                    {{ outItem.item?.product?.name || outItem.item?.name }} ({{ outItem.item?.imei || 'Non-IMEI' }}<template v-if="outItem.item?.color && outItem.item.color !== '-'"> • {{ outItem.item.color }}</template>)
                                 </p>
                                 
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">

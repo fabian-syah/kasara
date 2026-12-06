@@ -385,9 +385,11 @@
                                                                 class="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-50 dark:bg-purple-900/20 text-purple-700 dark:text-purple-300 font-bold text-[9px] border border-purple-200 dark:border-purple-800/40">
                                                                 <span>📦 {{ detail.bundle_name }}</span>
                                                             </div>
-                                                            <div v-if="detail.storage"
-                                                                class="mt-0.5 text-[10px] text-gray-500">{{
-                                                                    detail.storage }}</div>
+                                                            <div v-if="detail.storage || (detail.color && detail.color !== '-')"
+                                                                class="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-gray-500">
+                                                                <span v-if="detail.storage">{{ detail.storage }}</span>
+                                                                <span v-if="detail.color && detail.color !== '-'" class="px-1.5 py-0.2 rounded bg-gray-100 dark:bg-surface-700 text-gray-700 dark:text-gray-200 font-medium">{{ detail.color }}</span>
+                                                            </div>
                                                             <div v-if="detail.imei && detail.imei !== '-'"
                                                                 class="mt-0.5 text-xs text-blue-500 font-mono">IMEI: {{
                                                                     detail.imei }}</div>

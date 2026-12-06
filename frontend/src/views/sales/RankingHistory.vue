@@ -523,7 +523,7 @@
                                             :key="'ui-ref-' + idx" class="border-l-2 border-red-100 pl-3 py-1">
                                             <div
                                                 class="text-[11px] font-black text-gray-900 dark:text-white uppercase leading-tight">
-                                                {{ d.name }} {{ d.storage ? `(${d.storage})` : '' }}
+                                                {{ d.name }} {{ d.storage ? `(${d.storage})` : '' }} {{ d.color && d.color !== '-' ? `- ${d.color}` : '' }}
                                             </div>
                                             <div class="flex items-center gap-4 mt-1">
                                                 <div
@@ -547,7 +547,7 @@
                                             :key="'ui-ab-' + idx" class="border-l-2 border-blue-100 pl-3 py-1">
                                             <div
                                                 class="text-[11px] font-black text-gray-900 dark:text-white uppercase leading-tight">
-                                                {{ d.name }} {{ d.storage ? `(${d.storage})` : '' }}
+                                                {{ d.name }} {{ d.storage ? `(${d.storage})` : '' }} {{ d.color && d.color !== '-' ? `- ${d.color}` : '' }}
                                             </div>
                                             <div class="flex items-center gap-4 mt-1">
                                                 <div
@@ -571,7 +571,7 @@
                                             :key="'ui-itt-' + idx" class="border-l-2 border-emerald-100 pl-3 py-1">
                                             <div
                                                 class="text-[11px] font-black text-gray-900 dark:text-white uppercase leading-tight">
-                                                {{ d.name }} {{ d.storage ? `(${d.storage})` : '' }}
+                                                {{ d.name }} {{ d.storage ? `(${d.storage})` : '' }} {{ d.color && d.color !== '-' ? `- ${d.color}` : '' }}
                                             </div>
                                             <div class="flex items-center gap-4 mt-1">
                                                 <div
@@ -595,7 +595,7 @@
                                             :key="'ui-idg-' + idx" class="border-l-2 border-emerald-100 pl-3 py-1">
                                             <div
                                                 class="text-[11px] font-black text-gray-900 dark:text-white uppercase leading-tight">
-                                                {{ d.name }} {{ d.storage ? `(${d.storage})` : '' }}
+                                                {{ d.name }} {{ d.storage ? `(${d.storage})` : '' }} {{ d.color && d.color !== '-' ? `- ${d.color}` : '' }}
                                             </div>
                                             <div class="flex items-center gap-4 mt-1">
                                                 <div
@@ -619,7 +619,7 @@
                                             :key="'ui-odg-' + idx" class="border-l-2 border-emerald-100 pl-3 py-1">
                                             <div
                                                 class="text-[11px] font-black text-gray-900 dark:text-white uppercase leading-tight">
-                                                {{ d.name }} {{ d.storage ? `(${d.storage})` : '' }}
+                                                {{ d.name }} {{ d.storage ? `(${d.storage})` : '' }} {{ d.color && d.color !== '-' ? `- ${d.color}` : '' }}
                                             </div>
                                             <div class="flex items-center gap-4 mt-1">
                                                 <div
@@ -2095,21 +2095,21 @@ const getBaseReportText = (isForCopy = false) => {
         if (actDetails.refund && actDetails.refund.length > 0) {
             text += `\n*Rincian Refund:*\n`;
             actDetails.refund.forEach(d => {
-                text += `• ${d.name || '-'}${d.storage ? ` (${d.storage})` : ''}\n  IMEI: ${d.imei || '-'}\n`;
+                text += `• ${d.name || '-'}${d.storage ? ` (${d.storage})` : ''}${d.color && d.color !== '-' ? ` • ${d.color}` : ''}\n  IMEI: ${d.imei || '-'}\n`;
                 if (d.price !== undefined && d.price !== null) text += `  Harga Refund: ${formatCurrency(d.price)}\n`;
             });
         }
         if (actDetails.angkat_barang && actDetails.angkat_barang.length > 0) {
             text += `\n*Rincian Angkat Barang:*\n`;
             actDetails.angkat_barang.forEach(d => {
-                text += `• ${d.name || '-'}${d.storage ? ` (${d.storage})` : ''}\n  IMEI: ${d.imei || '-'}\n`;
+                text += `• ${d.name || '-'}${d.storage ? ` (${d.storage})` : ''}${d.color && d.color !== '-' ? ` • ${d.color}` : ''}\n  IMEI: ${d.imei || '-'}\n`;
                 if (d.price !== undefined && d.price !== null) text += `  Harga Angkat Barang: ${formatCurrency(d.price)}\n`;
             });
         }
         if (actDetails.in_tt && actDetails.in_tt.length > 0) {
             text += `\n*Rincian Masuk TT:*\n`;
             actDetails.in_tt.forEach(d => {
-                text += `• ${d.name || '-'}${d.storage ? ` (${d.storage})` : ''}\n  IMEI: ${d.imei || '-'}\n`;
+                text += `• ${d.name || '-'}${d.storage ? ` (${d.storage})` : ''}${d.color && d.color !== '-' ? ` • ${d.color}` : ''}\n  IMEI: ${d.imei || '-'}\n`;
                 if (d.price !== undefined && d.price !== null) text += `  Harga Masuk TT: ${formatCurrency(d.price)}\n`;
             });
         }

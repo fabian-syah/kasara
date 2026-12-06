@@ -291,9 +291,10 @@ onMounted(() => {
                                     {{ conditionLabel(item.condition) }}
                                 </span>
                             </div>
-                            <div class="flex items-center gap-3 text-xs text-text-secondary">
+                            <div class="flex flex-wrap items-center gap-3 text-xs text-text-secondary">
                                 <span class="font-mono">{{ item.imei }}</span>
                                 <span v-if="item.storage" class="text-text-secondary/70">{{ item.storage }}</span>
+                                <span v-if="item.color && item.color !== '-'" class="px-1.5 py-0.2 rounded bg-surface-700 text-text-primary font-medium">{{ item.color }}</span>
                             </div>
                             <div class="flex items-center gap-3 mt-1 text-xs">
                                 <span v-if="item.retur_data?.receipt_id" class="text-amber-400 font-semibold">{{

@@ -348,9 +348,12 @@ onMounted(() => fetchHistory(1));
                                                 {{ item.product?.name }}
                                             </p>
                                         </div>
-                                        <div class="flex items-center gap-3">
+                                        <div class="flex flex-wrap items-center gap-2">
                                             <span v-if="item.ram || item.storage" class="px-2 py-0.5 rounded-md bg-surface-700/60 text-text-primary text-[10px] font-bold border border-surface-600/40">
                                                 {{ item.ram }}/{{ item.storage }}
+                                            </span>
+                                            <span v-if="item.color && item.color !== '-'" class="px-2 py-0.5 rounded-md bg-surface-700 text-text-primary text-[10px] font-bold border border-surface-600/40">
+                                                {{ item.color }}
                                             </span>
                                             <span v-if="item.condition" class="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] font-black border border-amber-500/20 uppercase">
                                                 {{ item.condition }}
@@ -383,9 +386,12 @@ onMounted(() => fetchHistory(1));
                                             <span v-if="getBrandName(item)" class="text-amber-500 opacity-80 mr-1">[{{ getBrandName(item) }}]</span>
                                             {{ item.product?.name }}
                                         </p>
-                                        <div class="flex items-center gap-3">
+                                        <div class="flex flex-wrap items-center gap-2">
                                             <span v-if="item.ram || item.storage" class="px-2 py-0.5 rounded-md bg-surface-700/60 text-text-primary text-[10px] font-bold border border-surface-600/40">
                                                 {{ item.ram }}/{{ item.storage }}
+                                            </span>
+                                            <span v-if="item.color && item.color !== '-'" class="px-2 py-0.5 rounded-md bg-surface-700 text-text-primary text-[10px] font-bold border border-surface-600/40">
+                                                {{ item.color }}
                                             </span>
                                             <span v-if="item.condition" class="px-2 py-0.5 rounded-md bg-surface-900/60 text-amber-500 text-[10px] font-black border border-surface-700 uppercase">
                                                 {{ item.condition }}
@@ -418,7 +424,9 @@ onMounted(() => fetchHistory(1));
                                             <span v-if="getBrandName(item)" class="text-red-500 opacity-60 mr-1">[{{ getBrandName(item) }}]</span>
                                             {{ item.product?.name }}
                                         </p>
-                                        <p class="text-xs font-mono font-bold text-text-secondary tracking-widest">{{ item.imei }}</p>
+                                        <p class="text-xs font-mono font-bold text-text-secondary tracking-widest">
+                                            {{ item.imei }}<span v-if="item.color && item.color !== '-'" class="font-sans ml-2 px-1.5 py-0.5 rounded bg-surface-700 text-text-primary text-[10px] tracking-normal">{{ item.color }}</span>
+                                        </p>
                                     </div>
                                     <X :size="24" class="text-red-500" />
                                 </div>

@@ -500,8 +500,8 @@ const getCategoryColor = (cat) => {
                                 </td>
                                 <td class="px-6 py-4">
                                     <div class="flex flex-col gap-1">
-                                        <div v-for="(detail, index) in (item.consolidated_items || []).slice(0, 5)" :key="index" class="text-xs flex justify-between gap-4">
-                                            <span class="text-text-secondary truncate max-w-[150px]" :class="{'text-primary-400 font-bold': detail.type === 'Bundle'}">{{ detail.name }}</span>
+                                        <div v-for="(detail, index) in (item.consolidated_items || []).slice(0, 5)" :key="index" class="text-xs flex flex-wrap justify-between gap-2">
+                                            <span class="text-text-secondary truncate max-w-[150px]" :class="{'text-primary-400 font-bold': detail.type === 'Bundle'}">{{ detail.name }}<template v-if="detail.color && detail.color !== '-'"> ({{ detail.color }})</template></span>
                                             <span class="font-mono text-xs bg-surface-900 px-1 rounded">{{ detail.imei && detail.imei !== '-' ? detail.imei : `Qty: ${detail.qty}` }}</span>
                                         </div>
                                         <div v-if="(item.consolidated_items || []).length > 5" class="text-xs text-primary-400 italic">+{{ (item.consolidated_items || []).length - 5 }} item lainnya</div>

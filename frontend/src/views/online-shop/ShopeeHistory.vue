@@ -257,9 +257,10 @@ onMounted(() => {
                             <p class="text-[10px] uppercase font-bold text-text-secondary">Unit HP (IMEI)</p>
                             <div class="flex flex-wrap gap-2">
                                 <div v-for="prod in item.items" :key="prod.id"
-                                    class="flex items-center gap-2 text-xs bg-surface-700/50 px-3 py-1.5 rounded-lg text-text-primary border border-surface-600/50">
-                                    <Smartphone :size="12" class="text-primary-400" />
+                                    class="flex flex-wrap items-center gap-2 text-xs bg-surface-700/50 px-3 py-1.5 rounded-lg text-text-primary border border-surface-600/50">
+                                    <Smartphone :size="12" class="text-primary-400 shrink-0" />
                                     <span class="font-medium">{{ prod.product?.name }}</span>
+                                    <span v-if="prod.color && prod.color !== '-'" class="text-[10px] px-1.5 py-0.2 rounded bg-surface-600 text-text-primary font-medium">{{ prod.color }}</span>
                                     <span class="text-text-secondary font-mono text-[10px]">{{ prod.imei }}</span>
                                     <span v-if="prod.selling_price" class="text-emerald-400 font-bold ml-1">
                                         {{ formatCurrency(prod.selling_price) }}

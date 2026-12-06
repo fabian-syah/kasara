@@ -251,6 +251,9 @@ onMounted(() => {
                                                 <span class="text-xs text-text-secondary font-medium ml-1">
                                                     {{ formatCapacity(item.ram, item.storage) }}
                                                 </span>
+                                                <span v-if="item.color && item.color !== '-'" class="text-[10px] px-1.5 py-0.5 rounded bg-surface-700 text-text-primary font-medium ml-1">
+                                                    {{ item.color }}
+                                                </span>
                                             </p>
                                             <p class="text-[10px] font-mono text-text-secondary tracking-widest mt-1 uppercase">{{ item.imei }}</p>
                                         </div>

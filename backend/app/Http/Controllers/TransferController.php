@@ -48,6 +48,8 @@ class TransferController extends Controller
                         'imei' => $item->imei,
                         'product_name' => $item->product?->name,
                         'product_brand' => $item->product?->brand,
+                        'storage' => $item->storage,
+                        'color' => $item->color ?? null,
                         'status' => $item->status,
                     ]),
                     'items_count' => $transfer->items->count(),

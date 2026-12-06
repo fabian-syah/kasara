@@ -278,8 +278,9 @@
                                     </td>
                                     <td class="px-6 py-4 text-sm">
                                         <div>{{ detail.name }}</div>
-                                        <div v-if="detail.ram || detail.storage" class="text-[10px] text-gray-500">
-                                            {{ [...new Set([detail.ram, detail.storage].filter(Boolean))].join('/') }}
+                                        <div v-if="detail.ram || detail.storage || (detail.color && detail.color !== '-')" class="flex flex-wrap items-center gap-1 mt-0.5 text-[10px] text-gray-500">
+                                            <span v-if="detail.ram || detail.storage">{{ [...new Set([detail.ram, detail.storage].filter(Boolean))].join('/') }}</span>
+                                            <span v-if="detail.color && detail.color !== '-'" class="px-1.5 py-0.2 rounded bg-surface-100 dark:bg-surface-700 text-text-primary font-medium">{{ detail.color }}</span>
                                         </div>
                                         <span v-if="detail.condition && detail.condition !== '-'"
                                             class="inline-block mt-0.5 px-1.5 py-0.5 text-[10px] font-semibold rounded"
