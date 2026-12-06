@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { balancing } from '../../api/axios';
+import { useRealtime } from '../../composables/useRealtime';
 import {
     Scale, Calendar, Building2, User, Search, Filter, RotateCcw,
     TrendingDown, TrendingUp, ArrowLeftRight, Image as ImageIcon,
@@ -276,6 +277,10 @@ function exportCSV() {
     link.click();
     document.body.removeChild(link);
 }
+
+useRealtime(['balancing', 'sales'], () => {
+    fetchHistory();
+});
 
 onMounted(() => {
     fetchHistory();

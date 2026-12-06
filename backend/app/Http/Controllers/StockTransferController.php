@@ -270,6 +270,8 @@ class StockTransferController extends Controller
             ]);
 
             DB::commit();
+            \App\Support\RealtimeBroadcaster::emit('transfers', 'confirmed', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['id' => $stockOut->id]);
+            \App\Support\RealtimeBroadcaster::emit('inventory', 'updated', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['stock_out_id' => $stockOut->id]);
             return response()->json(['message' => 'Transfer berhasil dikonfirmasi']);
 
         } catch (\Exception $e) {

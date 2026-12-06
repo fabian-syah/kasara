@@ -313,6 +313,7 @@
 import { ref, onMounted, nextTick } from 'vue';
 import api from '../../api/axios';
 import { useToast } from '../../composables/useToast';
+import { useRealtime } from '../../composables/useRealtime';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import { 
@@ -505,6 +506,10 @@ function formatTime(dateString) {
     hour: '2-digit', minute: '2-digit'
   });
 }
+
+useRealtime(['security'], () => {
+  fetchHistory();
+});
 
 onMounted(() => {
   fetchHistory();

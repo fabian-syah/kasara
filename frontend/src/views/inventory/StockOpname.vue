@@ -8,6 +8,7 @@ import {
 } from 'lucide-vue-next';
 import { inventory as inventoryApi } from '../../api/axios';
 import { useToast } from '../../composables/useToast';
+import { useRealtime } from '../../composables/useRealtime';
 
 import { useAuthStore } from '../../store/auth';
 import axios from '../../api/axios';
@@ -208,6 +209,10 @@ const fetchAllInventory = async () => {
         loading.value = false;
     }
 };
+
+useRealtime(['stock_opname', 'inventory'], () => {
+    fetchAllInventory();
+});
 
 onMounted(async () => {
     // ALWAYS resolve user's location - even non-privileged users need branch scoping

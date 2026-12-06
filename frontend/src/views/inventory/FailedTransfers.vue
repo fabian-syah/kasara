@@ -19,6 +19,7 @@ import {
 } from 'lucide-vue-next'
 import api from '../../api/axios'
 import { useToast } from '../../composables/useToast'
+import { useRealtime } from '../../composables/useRealtime'
 import { useAuthStore } from '../../store/auth'
 import PasswordModal from '../../components/modals/PasswordModal.vue'
 
@@ -147,6 +148,10 @@ const formatCapacity = (ram, storage) => {
     if (/^\d+$/.test(val)) return val + 'GB'
     return val
 }
+
+useRealtime(['transfers', 'inventory'], () => {
+    fetchFailedTransfers()
+})
 
 onMounted(() => {
     fetchFailedTransfers()

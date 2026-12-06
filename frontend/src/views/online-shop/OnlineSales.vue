@@ -3,6 +3,7 @@ import { ref, onMounted, computed, watch } from "vue";
 import api from "../../api/axios";
 import { useToast } from "../../composables/useToast";
 import { useAuthStore } from "../../store/auth";
+import { useRealtime } from "../../composables/useRealtime";
 import {
     Search,
     Loader2,
@@ -218,6 +219,10 @@ const formatCurrency = (value) => {
         minimumFractionDigits: 0
     }).format(value);
 };
+
+useRealtime(['sales', 'inventory'], () => {
+    fetchData();
+});
 
 onMounted(() => {
     fetchData();

@@ -121,6 +121,7 @@
 <script setup>
 import { ref, onMounted, computed, watch } from 'vue'
 import { useAuthStore } from '../../store/auth'
+import { useRealtime } from '../../composables/useRealtime'
 import axios from '../../api/axios'
 import {
     Package,
@@ -253,6 +254,10 @@ const fetchStats = async () => {
 watch(selectedLocationKey, () => {
     fetchStats();
     // Child components will react to prop change automatically
+})
+
+useRealtime(['inventory', 'sales', 'transfers'], () => {
+    fetchStats()
 })
 
 onMounted(async () => {

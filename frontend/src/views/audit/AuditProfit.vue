@@ -698,6 +698,7 @@ import { Loader2, Eye, FileText, ChevronDown, ChevronLeft, ChevronRight, Calenda
 import axios from '../../api/axios'
 import { useAuthStore } from '../../store/auth'
 import { useToast } from '../../composables/useToast'
+import { useRealtime } from '../../composables/useRealtime'
 import ReceiptModal from '../../components/modals/ReceiptModal.vue'
 import SaleScreenshot from '../../components/sales/SaleScreenshot.vue'
 
@@ -1690,6 +1691,10 @@ const fetchData = async (page = 1) => {
         loading.value = false
     }
 }
+
+useRealtime(['sales', 'audit'], () => {
+    fetchData(profitRecords.value.daily_sales?.current_page || 1)
+})
 
 onMounted(async () => {
     document.addEventListener('mousedown', handleClickOutside);

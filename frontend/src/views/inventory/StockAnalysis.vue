@@ -4,6 +4,7 @@ import { Search, BarChart3, MapPin, Package, RefreshCw } from 'lucide-vue-next'
 import { inventory } from '../../api/axios'
 import api from '../../api/axios'
 import { useAuthStore } from '../../store/auth'
+import { useRealtime } from '../../composables/useRealtime'
 
 const authStore = useAuthStore()
 
@@ -52,6 +53,10 @@ async function loadFilters() {
         filtersLoading.value = false
     }
 }
+
+useRealtime(['inventory', 'sales', 'transfers'], () => {
+    handleSearch(pagination.value.current_page || 1)
+})
 
 onMounted(() => {
     loadFilters()

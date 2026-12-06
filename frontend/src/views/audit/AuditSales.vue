@@ -787,6 +787,7 @@ import { useEscapeKey } from '../../composables/useEscapeKey'
 import { Loader2, Download, Eye, FileText, ChevronLeft, ChevronRight, ChevronDown, Calendar, ClipboardCheck, Trash2, Search, X, Image, Wallet, TrendingUp, CreditCard, MessageSquare } from 'lucide-vue-next'
 import axios from '../../api/axios'
 import { useAuthStore } from '../../store/auth'
+import { useRealtime } from '../../composables/useRealtime'
 import { debounce } from '../../utils/debounce'
 import ReceiptModal from '../../components/modals/ReceiptModal.vue'
 import CancelSaleModal from '../../components/modals/CancelSaleModal.vue'
@@ -1658,6 +1659,10 @@ const fetchData = async (page = 1) => {
         loading.value = false
     }
 }
+
+useRealtime(['sales', 'audit'], () => {
+    fetchData(salesRecords.value.daily_sales?.current_page || 1)
+})
 
 onMounted(async () => {
     // Optimization: Initialize filters

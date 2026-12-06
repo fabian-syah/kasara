@@ -449,6 +449,9 @@ class InventoryController extends Controller
             }
         }
 
+        \App\Support\RealtimeBroadcaster::emit('inventory', 'updated', \App\Support\RealtimeBroadcaster::extractLocations($item), ['id' => $item->id]);
+        \App\Support\RealtimeBroadcaster::emit('transfers', 'updated', \App\Support\RealtimeBroadcaster::extractLocations($item), ['id' => $item->id]);
+
         return response()->json([
             'success' => true,
             'message' => 'Status berhasil diubah',
@@ -541,6 +544,9 @@ class InventoryController extends Controller
                 'warehouse_id' => $placementType === 'warehouse' ? $placementId : null,
                 'online_shop_id' => $placementType === 'online_shop' ? $placementId : null,
             ]);
+
+            \App\Support\RealtimeBroadcaster::emit('inventory', 'updated', \App\Support\RealtimeBroadcaster::extractLocations($item), ['id' => $item->id]);
+            \App\Support\RealtimeBroadcaster::emit('transfers', 'rejected', \App\Support\RealtimeBroadcaster::extractLocations($item), ['id' => $item->id]);
 
             return response()->json([
                 'success' => true,
@@ -694,6 +700,8 @@ class InventoryController extends Controller
             }
             $item->update($updateData);
         }
+
+        \App\Support\RealtimeBroadcaster::emit('inventory', 'updated', \App\Support\RealtimeBroadcaster::extractLocations($item), ['id' => $item->id]);
 
         return response()->json([
             'success' => true,
@@ -1756,6 +1764,8 @@ class InventoryController extends Controller
         $user->pending_photo = null;
 
         $user->save();
+
+        \App\Support\RealtimeBroadcaster::emit('users', 'photo_approved', \App\Support\RealtimeBroadcaster::extractLocations($user), ['id' => $user->id]);
 
         return response()->json(['success' => true, 'message' => 'Foto berhasil disetujui.']);
     }

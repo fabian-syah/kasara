@@ -78,6 +78,8 @@ class BranchLeagueController extends Controller
             ]
         );
 
+        \App\Support\RealtimeBroadcaster::emit('ranking', 'updated', [['type' => 'branch', 'id' => (int) $validated['branch_id']]]);
+
         return response()->json([
             'success' => true,
             'data' => $assignment->load('branch'),
@@ -120,6 +122,8 @@ class BranchLeagueController extends Controller
             );
             $count++;
         }
+
+        \App\Support\RealtimeBroadcaster::emit('ranking', 'updated', array_map(fn($bId) => ['type' => 'branch', 'id' => (int) $bId], $validated['branch_ids']));
 
         return response()->json([
             'success' => true,
@@ -199,6 +203,8 @@ class BranchLeagueController extends Controller
         foreach ($validated['ranks'] as $item) {
             BranchLeague::where('id', $item['id'])->update(['rank' => $item['rank']]);
         }
+
+        \App\Support\RealtimeBroadcaster::emit('ranking', 'updated', []);
 
         return response()->json([
             'success' => true,

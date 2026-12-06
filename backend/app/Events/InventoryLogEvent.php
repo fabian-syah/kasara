@@ -33,7 +33,7 @@ class InventoryLogEvent implements ShouldBroadcastNow
      */
     public function broadcastOn()
     {
-        return new Channel('inventory-log');
+        return \App\Support\RealtimeBroadcaster::channelsForModel($this->log);
     }
 
     public function broadcastAs()

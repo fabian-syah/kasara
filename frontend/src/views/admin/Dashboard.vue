@@ -3,6 +3,7 @@ import { ref, onMounted, onUnmounted, computed } from "vue";
 import { useAuthStore } from "../../store/auth";
 import { formatCurrency, formatNumber } from "../../utils/formatters";
 import api, { users as usersApi } from "../../api/axios";
+import { useRealtime } from "../../composables/useRealtime";
 import {
   LayoutDashboard,
   TrendingUp,
@@ -356,26 +357,19 @@ function refreshData() {
   fetchDashboardData();
 }
 
+useRealtime(
+  ['sales', 'inventory', 'transfers', 'ranking'],
+  () => {
+    fetchDashboardData();
+  }
+);
+
 onMounted(() => {
   fetchDashboardData();
   fetchUsers();
-
-  // Enable Real-Time Dashboard auto-refresh on sales activity
-  if (window.Echo) {
-    window.Echo.channel('stock-out')
-      .listen('.StockOutEvent', (e) => {
-        console.log('[Realtime] Sales transaction detected, refreshing dashboard totals...', e);
-        // Intelligently re-pull current statistics without aggressive page flashes
-        fetchDashboardData();
-      });
-  }
 });
 
-onUnmounted(() => {
-  if (window.Echo) {
-    window.Echo.leave('stock-out');
-  }
-});
+onUnmounted(() => {});
 
 const getColorClasses = (color) => {
   return {

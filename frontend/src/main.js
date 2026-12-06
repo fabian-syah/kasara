@@ -2,7 +2,8 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
-import axios from 'axios' // TAMBAHKAN INI
+import axios from 'axios'
+import api from './api/axios'
 import './style.css'
 
 // --- INTEGRASI REALTIME: Laravel Echo & Reverb ---
@@ -12,8 +13,8 @@ import Pusher from 'pusher-js';
 window.Pusher = Pusher;
 
 // -------------------------------------------------------------------------
-// Realtime (Laravel Reverb) – initialise only when explicitly enabled.
-// This prevents the client from trying to connect to a non‑existent WS endpoint.
+// Realtime (Laravel Reverb) – initialise only when explicitly enabled.
+// This prevents the client from trying to connect to a non-existent WS endpoint.
 // -------------------------------------------------------------------------
 const isReverbEnabled = import.meta.env.VITE_ENABLE_REVERB === 'true';
 const reverbHost = import.meta.env.VITE_REVERB_HOST;
@@ -24,13 +25,35 @@ if (isReverbEnabled && reverbHost && reverbKey) {
         window.Echo = new Echo({
             broadcaster: 'reverb',
             key: reverbKey,
-            // The host must point to the API sub‑domain that runs Reverb.
+            // The host must point to the API sub-domain that runs Reverb.
             wsHost: reverbHost,
             wsPort: Number(import.meta.env.VITE_REVERB_PORT) || 80,
             wssPort: Number(import.meta.env.VITE_REVERB_PORT) || 443,
             forceTLS: (import.meta.env.VITE_REVERB_SCHEME ?? 'https') === 'https',
             enabledTransports: ['ws', 'wss'],
+            authorizer: (channel) => ({
+                authorize: (socketId, callback) => {
+                    api.post('/broadcasting/auth', {
+                        socket_id: socketId,
+                        channel_name: channel.name
+                    })
+                    .then(response => callback(false, response.data))
+                    .catch(error => callback(true, error));
+                }
+            }),
         });
+
+        // Detect WebSocket reconnections so long-lived idle tabs auto-resync missed data
+        let hasConnectedOnce = false;
+        const pusherConn = window.Echo?.connector?.pusher?.connection;
+        if (pusherConn) {
+            pusherConn.bind('connected', () => {
+                if (hasConnectedOnce) {
+                    window.dispatchEvent(new CustomEvent('reverb:reconnected'));
+                }
+                hasConnectedOnce = true;
+            });
+        }
     } catch (e) {
         console.warn('Failed to initialise Laravel Echo:', e);
         window.Echo = null;
@@ -38,6 +61,22 @@ if (isReverbEnabled && reverbHost && reverbKey) {
 } else {
     // Reverb is disabled – ensure no stray WebSocket connection is attempted.
     window.Echo = null;
+}
+
+// Re-sync active views if tab was hidden/idle for >= 10 seconds
+if (typeof document !== 'undefined') {
+    let lastHiddenAt = 0;
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+            lastHiddenAt = Date.now();
+        } else if (document.visibilityState === 'visible' && lastHiddenAt > 0) {
+            const awayMs = Date.now() - lastHiddenAt;
+            if (awayMs >= 10000) {
+                window.dispatchEvent(new CustomEvent('reverb:reconnected'));
+            }
+            lastHiddenAt = 0;
+        }
+    });
 }
 // -------------------------------------------------
 

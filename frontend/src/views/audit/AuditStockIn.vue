@@ -456,6 +456,7 @@ import {
 import axios from '../../api/axios';
 import { useAuthStore } from '../../store/auth';
 import { useToast } from '../../composables/useToast';
+import { useRealtime } from '../../composables/useRealtime';
 
 const toast = useToast();
 const authStore = useAuthStore();
@@ -836,6 +837,10 @@ const fetchData = async (page = 1) => {
         loading.value = false;
     }
 };
+
+useRealtime(['inventory', 'audit'], () => {
+    fetchData(stockInRecords.value.current_page || 1);
+});
 
 onMounted(async () => {
     const today = getTodayLocal();

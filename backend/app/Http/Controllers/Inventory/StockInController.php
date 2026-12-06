@@ -256,17 +256,14 @@ class StockInController extends Controller
                         'selling_price' => $item['selling_price'] ?? 0,
                     ]);
 
-                    $results[] = $inventory->load(['product', 'user']);
+                    $logsByInvId[$inventory->id] = $log;
+                    $results[] = $inventory->load(['product', 'user', 'placement']);
                 }
 
                 DB::commit();
 
                 foreach ($results as $inv) {
-                    try {
-                        event(new \App\Events\StockInEvent($inv));
-                    } catch (\Exception $e) {
-                        Log::error("Event fail: " . $e->getMessage());
-                    }
+                    \App\Support\RealtimeBroadcaster::emitStockIn($inv, $logsByInvId[$inv->id] ?? null);
                 }
                 
                 \Illuminate\Support\Facades\Cache::increment('inv_version');
@@ -352,7 +349,7 @@ class StockInController extends Controller
                         $newDetails[] = $existing;
                         $inserted_count++;
 
-                        InventoryLog::create([
+                        $hpLog = InventoryLog::create([
                             'product_id' => $product->id,
                             'branch_id' => $request->placement_type === 'branch' ? $request->placement_id : null,
                             'warehouse_id' => $request->placement_type === 'warehouse' ? $request->placement_id : null,
@@ -367,6 +364,7 @@ class StockInController extends Controller
                             'reference_id' => (string)$existing->id,
                             'notes' => $item['notes'] ?? $request->notes,
                         ]);
+                        $hpLogsByDetailId[$existing->id] = $hpLog;
                         continue;
                     }
 
@@ -392,7 +390,7 @@ class StockInController extends Controller
                     $newDetails[] = $detail;
                     $inserted_count++;
 
-                    InventoryLog::create([
+                    $hpLog = InventoryLog::create([
                         'product_id' => $product->id,
                         'branch_id' => $request->placement_type === 'branch' ? $request->placement_id : null,
                         'warehouse_id' => $request->placement_type === 'warehouse' ? $request->placement_id : null,
@@ -407,6 +405,7 @@ class StockInController extends Controller
                         'reference_id' => (string)$detail->id,
                         'notes' => $itemNote,
                     ]);
+                    $hpLogsByDetailId[$detail->id] = $hpLog;
                 }
 
                 if ($inserted_count > 0) {
@@ -429,12 +428,7 @@ class StockInController extends Controller
                 DB::commit();
 
                 foreach ($newDetails as $detail) {
-                    try {
-                        $detail->load(['product', 'distributor', 'user']);
-                        event(new \App\Events\StockInEvent($detail));
-                    } catch (\Exception $e) {
-                        Log::error("Failed to broadcast StockInEvent for HP item: " . $e->getMessage());
-                    }
+                    \App\Support\RealtimeBroadcaster::emitStockIn($detail, $hpLogsByDetailId[$detail->id] ?? null);
                 }
 
                 // Log duplicates as failed inputs
@@ -1563,6 +1557,10 @@ class StockInController extends Controller
             }
 
             DB::commit();
+            $voidLocations = $type === 'hp'
+                ? \App\Support\RealtimeBroadcaster::extractLocations($item)
+                : \App\Support\RealtimeBroadcaster::extractLocations($log);
+            \App\Support\RealtimeBroadcaster::emit('inventory', 'voided', $voidLocations, ['id' => $id, 'type' => $type]);
             return response()->json(['message' => 'Stok masuk berhasil dibatalkan.']);
         } catch (\Exception $e) {
             DB::rollBack();

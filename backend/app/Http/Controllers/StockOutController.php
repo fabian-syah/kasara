@@ -1257,6 +1257,8 @@ class StockOutController extends Controller
             // Bust Inventory Cache
             \Illuminate\Support\Facades\Cache::increment('inv_version');
 
+            \App\Support\RealtimeBroadcaster::emitStockOut($stockOut, 'created', true);
+
             Log::info("DEBUG STOCK-OUT: Success! Receipt ID: " . $stockOut->receipt_id);
 
             return response()->json([
@@ -3899,6 +3901,8 @@ class StockOutController extends Controller
             ]);
 
             DB::commit();
+            \App\Support\RealtimeBroadcaster::emit('transfers', 'confirmed', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['id' => $stockOut->id]);
+            \App\Support\RealtimeBroadcaster::emit('inventory', 'updated', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['stock_out_id' => $stockOut->id]);
             return response()->json(['message' => 'Transfer berhasil dikonfirmasi']);
         } catch (\Exception $e) {
             DB::rollBack();
@@ -4596,6 +4600,8 @@ class StockOutController extends Controller
             ]);
 
             DB::commit();
+            \App\Support\RealtimeBroadcaster::emit('sales', 'cancelled', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['id' => $stockOut->id]);
+            \App\Support\RealtimeBroadcaster::emit('inventory', 'updated', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['stock_out_id' => $stockOut->id]);
             return response()->json([
                 'message' => 'Penjualan berhasil dibatalkan dan stok dikembalikan.',
                 'data' => $stockOut

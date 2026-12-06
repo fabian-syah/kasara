@@ -1301,6 +1301,9 @@ class StockOpnameController extends Controller
 
             DB::commit();
 
+            \App\Support\RealtimeBroadcaster::emit('stock_opname', 'created', [['type' => 'branch', 'id' => (int) $stockOpname->branch_id]], ['id' => $stockOpname->id]);
+            \App\Support\RealtimeBroadcaster::emit('inventory', 'updated', [['type' => 'branch', 'id' => (int) $stockOpname->branch_id]], ['stock_opname_id' => $stockOpname->id]);
+
             return response()->json([
                 'success' => true,
                 'message' => 'Stok Opname berhasil disimpan.',

@@ -27,6 +27,14 @@ api.interceptors.request.use(
             config.headers['X-Branch-ID'] = branchId
         }
 
+        // Attach Laravel Echo Socket ID so broadcast()->toOthers() works on this Axios instance
+        if (typeof window !== 'undefined' && window.Echo && typeof window.Echo.socketId === 'function') {
+            const socketId = window.Echo.socketId()
+            if (socketId) {
+                config.headers['X-Socket-ID'] = socketId
+            }
+        }
+
         return config
     },
     (error) => {

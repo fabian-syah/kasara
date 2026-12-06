@@ -912,6 +912,8 @@ class UserController extends Controller
         $user->pending_photo_inventory = null; 
         $user->save();
 
+        \App\Support\RealtimeBroadcaster::emit('users', 'photo_approved', \App\Support\RealtimeBroadcaster::extractLocations($user), ['id' => $user->id]);
+
         return response()->json(['success' => true, 'message' => 'Foto profil berhasil disetujui.']);
     }
 
@@ -927,6 +929,8 @@ class UserController extends Controller
         $user->pending_photo = null;
         $user->pending_photo_inventory = null; 
         $user->save();
+
+        \App\Support\RealtimeBroadcaster::emit('users', 'photo_rejected', \App\Support\RealtimeBroadcaster::extractLocations($user), ['id' => $user->id]);
 
         return response()->json([
             'success' => true,

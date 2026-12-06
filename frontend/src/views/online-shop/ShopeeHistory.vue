@@ -2,6 +2,7 @@
 import { ref, onMounted, watch, computed } from "vue";
 import api from "../../api/axios";
 import { useToast } from "../../composables/useToast";
+import { useRealtime } from "../../composables/useRealtime";
 import {
     Search,
     Loader2,
@@ -145,6 +146,10 @@ const formatCurrency = (value) => {
 };
 
 // Initial load
+useRealtime(['sales'], () => {
+    fetchHistory();
+});
+
 onMounted(() => {
     fetchHistory();
 });

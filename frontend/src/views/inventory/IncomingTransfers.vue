@@ -2,6 +2,7 @@
 import { ref, onMounted, computed, watch } from "vue";
 import api from "../../api/axios";
 import { useToast } from "../../composables/useToast";
+import { useRealtime } from "../../composables/useRealtime";
 import { useRouter } from "vue-router";
 import PasswordModal from "../../components/modals/PasswordModal.vue";
 import PinModal from "../../components/modals/PinModal.vue";
@@ -216,6 +217,10 @@ function getBrandName(item) {
     }
     return brand || '';
 }
+
+useRealtime(['transfers', 'inventory'], () => {
+    fetchPending();
+});
 
 onMounted(() => {
     fetchPending();

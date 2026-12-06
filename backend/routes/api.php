@@ -557,6 +557,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
                 \Illuminate\Support\Facades\DB::commit();
 
+                \App\Support\RealtimeBroadcaster::emitStockOut($stockOut, 'created', true);
+                \App\Support\RealtimeBroadcaster::emit('balancing', 'created', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['id' => $stockOut->id]);
+
                 return response()->json([
                     'success' => true,
                     'message' => 'Balancing metode pembayaran berhasil disimpan.',
@@ -853,6 +856,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
                 \Illuminate\Support\Facades\DB::commit();
 
+                \App\Support\RealtimeBroadcaster::emitStockOut($stockOut, 'created', true);
+                \App\Support\RealtimeBroadcaster::emit('balancing', 'created', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['id' => $stockOut->id]);
+
                 return response()->json([
                     'success' => true,
                     'message' => 'Balancing penjualan terlewat berhasil disimpan.',
@@ -878,6 +884,7 @@ Route::middleware('auth:sanctum')->group(function () {
             $stockOut->status = 'cancelled';
             $stockOut->notes .= "\n[DIBATALKAN: {$request->reason}]";
             $stockOut->save();
+            \App\Support\RealtimeBroadcaster::emit('balancing', 'cancelled', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['id' => $stockOut->id]);
             return response()->json(['success' => true, 'message' => 'Balancing berhasil dibatalkan.']);
         });
     });

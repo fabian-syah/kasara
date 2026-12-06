@@ -3650,6 +3650,8 @@ class AuditController extends Controller
         $latestAuditorName = $latestAuditor ? ($latestAuditor->name ?? $latestAuditor->full_name ?? $latestAuditor->username) : null;
         $latestAuditedAt = $latestAnswer?->updated_at ? \Carbon\Carbon::parse($latestAnswer->updated_at)->toDateTimeString() : now()->toDateTimeString();
 
+        \App\Support\RealtimeBroadcaster::emit('audit', 'updated', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['stock_out_id' => $stockOut->id]);
+
         return response()->json([
             'message' => 'Checklist berhasil disimpan',
             'score' => $score,
@@ -4961,6 +4963,8 @@ class AuditController extends Controller
 
         $profit = $effectiveSellingPrice - $totalModal;
 
+        \App\Support\RealtimeBroadcaster::emit('audit', 'updated', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['stock_out_id' => $stockOut->id]);
+
         return response()->json([
             'message' => 'Data audit profit berhasil disimpan',
             'harga_modal' => $totalModal,
@@ -5124,6 +5128,8 @@ class AuditController extends Controller
         $latestAuditor = $latestAnswer?->auditor ?? $user;
         $latestAuditorName = $latestAuditor ? ($latestAuditor->name ?? $latestAuditor->full_name ?? $latestAuditor->username) : null;
         $latestAuditedAt = $latestAnswer?->updated_at ? \Carbon\Carbon::parse($latestAnswer->updated_at)->toDateTimeString() : now()->toDateTimeString();
+
+        \App\Support\RealtimeBroadcaster::emit('audit', 'updated', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['stock_out_id' => $stockOut->id]);
 
         return response()->json([
             'message' => 'Checklist profit berhasil disimpan',

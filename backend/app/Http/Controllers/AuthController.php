@@ -141,6 +141,12 @@ class AuthController extends Controller
                     'permissions' => $user->getAllPermissions()->pluck('name')->toArray(),
                     'roles' => $user->roles->map(fn($r) => ['name' => $r->name])->toArray(),
                     'league' => $league,
+                    'accessible_locations' => [
+                        'branch_ids' => array_values(array_map('intval', (array) $user->getAccessibleBranchIds())),
+                        'online_shop_ids' => array_values(array_map('intval', (array) $user->getAccessibleOnlineShopIds())),
+                        'warehouse_ids' => array_values(array_map('intval', (array) $user->getAccessibleWarehouseIds())),
+                        'distributor_ids' => array_values(array_map('intval', (array) $user->getAccessibleDistributorIds())),
+                    ],
                 ]),
                 'theme_color' => $user->theme_color,
             ]);
@@ -210,6 +216,12 @@ class AuthController extends Controller
                 'roles' => $user->roles->map(fn($r) => ['name' => $r->name])->toArray(),
                 'league' => $league,
                 'creator_role' => $user->createdBy ? ($user->createdBy->roles->first()->name ?? null) : null,
+                'accessible_locations' => [
+                    'branch_ids' => array_values(array_map('intval', (array) $user->getAccessibleBranchIds())),
+                    'online_shop_ids' => array_values(array_map('intval', (array) $user->getAccessibleOnlineShopIds())),
+                    'warehouse_ids' => array_values(array_map('intval', (array) $user->getAccessibleWarehouseIds())),
+                    'distributor_ids' => array_values(array_map('intval', (array) $user->getAccessibleDistributorIds())),
+                ],
             ]),
         ]);
     }
@@ -322,6 +334,8 @@ class AuthController extends Controller
         $user = $request->user();
         $user->pin_reset_requested_at = now();
         $user->save();
+
+        \App\Support\RealtimeBroadcaster::emit('users', 'pin_reset_requested', \App\Support\RealtimeBroadcaster::extractLocations($user), ['id' => $user->id]);
 
         return response()->json([
             'success' => true,

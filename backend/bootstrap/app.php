@@ -10,8 +10,11 @@ return Application::configure(basePath: dirname(__DIR__))
         web: __DIR__ . '/../routes/web.php',
         api: __DIR__ . '/../routes/api.php',
         commands: __DIR__ . '/../routes/console.php',
-        channels: __DIR__ . '/../routes/channels.php',
         health: '/up',
+    )
+    ->withBroadcasting(
+        __DIR__ . '/../routes/channels.php',
+        ['prefix' => 'api', 'middleware' => ['api', 'auth:sanctum']],
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // Trust Cloudflare proxies agar IP asli user terdeteksi dengan benar
@@ -50,7 +53,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     $response->headers->set('Access-Control-Allow-Origin', $origin);
                     $response->headers->set('Access-Control-Allow-Credentials', 'true');
                     $response->headers->set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-                    $response->headers->set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin');
+                    $response->headers->set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin, X-Socket-ID, X-Branch-ID');
                 }
             }
             return $response;

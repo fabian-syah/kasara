@@ -28,6 +28,7 @@ import {
 import api, { users as usersApi, inventory as inventoryApi } from "../../api/axios";
 import { useToast } from "../../composables/useToast";
 import { useAuthStore } from "../../store/auth";
+import { useRealtime } from "../../composables/useRealtime";
 
 const authStore = useAuthStore();
 const toast = useToast();
@@ -151,6 +152,10 @@ async function fetchPendingPhotos() {
     isPhotosLoading.value = false;
   }
 }
+
+useRealtime(['users'], () => {
+  fetchPendingPhotos();
+});
 
 onMounted(() => {
   if (canChangeLocation.value) {

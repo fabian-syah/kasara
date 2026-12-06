@@ -440,6 +440,8 @@ class UnitExchangeController extends Controller
                 if (!empty($imeiWarnings)) {
                     $msg .= " (Pemberitahuan: IMEI berikut sudah ada sebelumnya: " . implode(', ', $imeiWarnings) . ")";
                 }
+                \App\Support\RealtimeBroadcaster::emitStockOut($stockOut, 'created', true);
+
                 return response()->json([
                     'success' => true,
                     'message' => $msg,

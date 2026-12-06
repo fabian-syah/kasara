@@ -506,6 +506,8 @@ class TradeInController extends Controller
                 if (!empty($existedImeis)) {
                     $msg .= " (Pemberitahuan: IMEI berikut sudah ada di database sebelumnya: " . implode(', ', $existedImeis) . ")";
                 }
+                \App\Support\RealtimeBroadcaster::emitStockOut($stockOut, 'created', true);
+
                 return response()->json([
                     'success' => true,
                     'message' => $msg,

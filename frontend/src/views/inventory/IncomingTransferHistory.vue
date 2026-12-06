@@ -2,6 +2,7 @@
 import { ref, onMounted, computed, watch } from "vue";
 import api from "../../api/axios";
 import { useToast } from "../../composables/useToast";
+import { useRealtime } from "../../composables/useRealtime";
 import { useRouter } from "vue-router";
 import {
     Package,
@@ -103,6 +104,10 @@ function closeDetail() {
     showDetailModal.value = false;
     selectedTransfer.value = null;
 }
+
+useRealtime(['transfers'], () => {
+    fetchHistory(1);
+});
 
 onMounted(() => fetchHistory(1));
 </script>

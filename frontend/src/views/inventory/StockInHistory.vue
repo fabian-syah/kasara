@@ -6,6 +6,7 @@ import {
 } from 'lucide-vue-next';
 import api, { inventory } from '../../api/axios';
 import { useToast } from '../../composables/useToast';
+import { useRealtime } from '../../composables/useRealtime';
 import { formatDate, formatCurrency, getLogicalDate, getTodayLocal } from '../../utils/formatters';
 import { useAuthStore } from '../../store/auth';
 
@@ -298,29 +299,42 @@ watch(() => props.branchId, () => { fetchData(1); });
 watch(() => props.onlineShopId, () => { fetchData(1); });
 watch(filters, () => { fetchData(1); }, { deep: true });
 
+useRealtime(
+    ['inventory'],
+    () => {
+        fetchData(pagination.value.current_page || 1);
+    },
+    {
+        scope: {
+            branchId: computed(() => props.branchId || filters.value.branch_id),
+            onlineShopId: computed(() => props.onlineShopId || filters.value.online_shop_id),
+            warehouseId: computed(() => filters.value.warehouse_id),
+            distributorId: computed(() => filters.value.distributor_id),
+        },
+        onInventoryLog: (log) => {
+            const isHp = log.product && log.product.type === 'hp';
+            const isNonHp = log.product && log.product.type === 'non-hp';
+            if ((activeTab.value === 'hp' && isHp) || (activeTab.value === 'non-hp' && isNonHp)) {
+                if (pagination.value.current_page === 1) {
+                    if (!items.value.some(i => i.id === log.id)) {
+                        items.value.unshift(log);
+                        if (items.value.length > 20) items.value.pop();
+                    }
+                    toast.success(`History Masuk: ${log.product.name}`);
+                } else {
+                    fetchData(pagination.value.current_page);
+                }
+            }
+        }
+    }
+);
+
 onMounted(() => {
     if (canChangeLocation.value && !props.isEmbedded) fetchLocations();
     fetchData();
-    if (window.Echo) {
-        window.Echo.channel('inventory-log').listen('.InventoryLogEvent', (e) => {
-            const log = e.log;
-            const isHp = log.product && log.product.type === 'hp';
-            const isNonHp = log.product && log.product.type === 'non-hp';
-            if (activeTab.value === 'hp' && isHp) {
-                items.value.unshift(log);
-                if (items.value.length > 20) items.value.pop();
-                toast.success(`History Masuk: ${log.product.name}`);
-            } else if (activeTab.value === 'non-hp' && isNonHp) {
-                items.value.unshift(log);
-                if (items.value.length > 20) items.value.pop();
-                toast.success(`History Masuk: ${log.product.name}`);
-            }
-        });
-    }
 });
 
 onUnmounted(() => {
-    if (window.Echo) window.Echo.leave('inventory-log');
 });
 
 const handleVoid = async (item) => {

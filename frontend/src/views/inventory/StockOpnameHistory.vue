@@ -10,6 +10,7 @@ import {
 } from 'lucide-vue-next';
 import axios from '../../api/axios';
 import { useToast } from '../../composables/useToast';
+import { useRealtime } from '../../composables/useRealtime';
 import { useAuthStore } from '../../store/auth';
 
 const router = useRouter();
@@ -921,6 +922,10 @@ const resetFilters = () => {
     };
     fetchHistory(1);
 };
+
+useRealtime(['stock_opname'], () => {
+    fetchHistory(1);
+});
 
 onMounted(async () => {
     if (!authStore.user && typeof authStore.fetchUser === 'function') {

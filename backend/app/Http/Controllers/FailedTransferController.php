@@ -209,6 +209,8 @@ class FailedTransferController extends Controller
             }
 
             DB::commit();
+            \App\Support\RealtimeBroadcaster::emit('transfers', 'returned', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['id' => $stockOut->id]);
+            \App\Support\RealtimeBroadcaster::emit('inventory', 'updated', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['stock_out_id' => $stockOut->id]);
             return response()->json(['message' => 'Items successfully returned to inventory']);
         } catch (\Exception $e) {
             DB::rollBack();

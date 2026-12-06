@@ -84,6 +84,8 @@ class SecurityCheckController extends Controller
 
             DB::commit();
 
+            \App\Support\RealtimeBroadcaster::emit('security', 'created', [], ['id' => $securityCheck->id]);
+
             return response()->json([
                 'status' => 'success',
                 'message' => 'Security check saved successfully.',
@@ -128,6 +130,8 @@ class SecurityCheckController extends Controller
         try {
             $securityCheck = SecurityCheck::findOrFail($id);
             $securityCheck->delete();
+
+            \App\Support\RealtimeBroadcaster::emit('security', 'deleted', [], ['id' => $id]);
 
             return response()->json([
                 'status' => 'success',

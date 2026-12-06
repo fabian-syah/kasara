@@ -6,6 +6,7 @@ import {
 } from 'lucide-vue-next';
 import api, { stockOut, inventory } from '../../api/axios';
 import { useToast } from '../../composables/useToast';
+import { useRealtime } from '../../composables/useRealtime';
 import { formatDate, formatCurrency, getLogicalDate, getTodayLocal } from '../../utils/formatters';
 import { useAuthStore } from '../../store/auth';
 
@@ -285,21 +286,47 @@ watch(() => props.branchId, () => { fetchData(1); });
 watch(() => props.onlineShopId, () => { fetchData(1); });
 watch(filters, () => { fetchData(1); }, { deep: true });
 
+useRealtime(
+    ['sales', 'transfers', 'inventory'],
+    () => {
+        fetchData(pagination.value.current_page || 1);
+    },
+    {
+        scope: {
+            branchId: computed(() => props.branchId || filters.value.branch_id),
+            onlineShopId: computed(() => props.onlineShopId || filters.value.online_shop_id),
+            warehouseId: computed(() => filters.value.warehouse_id),
+            distributorId: computed(() => filters.value.distributor_id),
+        },
+        onStockOut: (out) => {
+            const hasHp = out.items && out.items.length > 0;
+            let hasNonHp = Array.isArray(out.non_hp_items)
+                ? out.non_hp_items.length > 0
+                : (typeof out.non_hp_items === 'string' && out.non_hp_items.length > 2);
+
+            if ((activeTab.value === 'hp' && hasHp) || (activeTab.value === 'non-hp' && hasNonHp)) {
+                if (pagination.value.current_page === 1) {
+                    const existingIdx = items.value.findIndex(i => i.id === out.id);
+                    if (existingIdx !== -1) {
+                        items.value[existingIdx] = out;
+                    } else {
+                        items.value.unshift(out);
+                        toast.info(`Stok keluar baru: ${out.receipt_id}`);
+                    }
+                } else {
+                    fetchData(pagination.value.current_page);
+                }
+            }
+        }
+    }
+);
+
 onMounted(() => {
     if (canChangeLocation.value && !props.isEmbedded) fetchLocations();
     fetchData();
-    if (window.Echo) {
-        window.Echo.channel('stock-out').listen('.StockOutEvent', (e) => {
-            const out = e.stockOut;
-            const hasHp = out.items && out.items.length > 0;
-            let hasNonHp = Array.isArray(out.non_hp_items) ? out.non_hp_items.length > 0 : (typeof out.non_hp_items === 'string' && out.non_hp_items.length > 2);
-            if (activeTab.value === 'hp' && hasHp) { items.value.unshift(out); toast.info(`Stok keluar baru: ${out.receipt_id}`); }
-            else if (activeTab.value === 'non-hp' && hasNonHp) { items.value.unshift(out); toast.info(`Stok keluar (Non-HP) baru: ${out.receipt_id}`); }
-        });
-    }
 });
 
-onUnmounted(() => { if (window.Echo) window.Echo.leave('stock-out'); });
+onUnmounted(() => {});
 
 const getCategoryLabel = (cat) => {
     const labels = {

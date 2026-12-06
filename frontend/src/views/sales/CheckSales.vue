@@ -790,6 +790,7 @@ import CancelSaleModal from '../../components/modals/CancelSaleModal.vue'
 import SaleScreenshot from '../../components/sales/SaleScreenshot.vue'
 import { getLogicalDate, getTodayLocal } from '../../utils/formatters'
 import { useEscapeKey } from '../../composables/useEscapeKey'
+import { useRealtime, normalizeLocationType } from '../../composables/useRealtime'
 
 import { useAuthStore } from '../../store/auth'
 
@@ -892,7 +893,8 @@ const fetchLocations = async () => {
         const user = userRes.data.user || userRes.data.data || userRes.data;
         const role = (authStore.userRole || '').toLowerCase();
 
-        const isGlobalRole = privilegedRoles.some(r => role.includes(r));
+        const trueGlobalRoles = ['super_admin', 'owner', 'analist', 'analis', 'admin_produk'];
+        const isTrueGlobal = trueGlobalRoles.some(r => role.includes(r));
 
         let allowedBranchIds = [];
         if (user?.branch_id) allowedBranchIds.push(user.branch_id);
@@ -900,10 +902,16 @@ const fetchLocations = async () => {
         let allowedShopIds = [];
         if (user?.online_shop_id) allowedShopIds.push(user.online_shop_id);
 
+        if (user?.accessible_locations) {
+            (user.accessible_locations.branch_ids || []).forEach(id => allowedBranchIds.push(id));
+            (user.accessible_locations.online_shop_ids || []).forEach(id => allowedShopIds.push(id));
+        }
+
         if (user?.placements && Array.isArray(user.placements)) {
             user.placements.forEach(p => {
-                if (p.model_type === 'branch') allowedBranchIds.push(p.model_id);
-                if (p.model_type === 'online_shop') allowedShopIds.push(p.model_id);
+                const pType = normalizeLocationType(p.model_type);
+                if (pType === 'branch') allowedBranchIds.push(p.model_id);
+                if (pType === 'online_shop') allowedShopIds.push(p.model_id);
             });
         }
 
@@ -912,7 +920,7 @@ const fetchLocations = async () => {
 
         const hasAnyRestriction = allowedBranchIds.length > 0 || allowedShopIds.length > 0;
 
-        if (isGlobalRole || (['leader'].includes(role) && !hasAnyRestriction)) {
+        if (isTrueGlobal || (['leader', 'audit'].includes(role) && !hasAnyRestriction)) {
             locations.value = allLocations;
         } else if (hasAnyRestriction) {
             locations.value = allLocations.filter(loc => {
@@ -1663,57 +1671,27 @@ const formatNumber = (num) => {
     return new Number(num).toLocaleString('id-ID')
 }
 
+useRealtime(
+    ['sales', 'audit'],
+    () => {
+        fetchData(salesRecords.value.daily_sales?.current_page || 1)
+    },
+    {
+        scope: {
+            branchId: selectedBranchId,
+            onlineShopId: selectedOnlineShopId,
+        }
+    }
+)
+
 onMounted(() => {
     const today = getTodayLocal();
     filters.value.start_date = today;
     filters.value.end_date = today;
     fetchLocations()
     fetchData(1)
-
-    // Listen for Real-time sales updates via WebSockets (Laravel Echo/Reverb)
-    if (window.Echo) {
-        window.Echo.channel('stock-out')
-            .listen('.StockOutEvent', (e) => {
-                const evt = e?.stockOut;
-                if (!evt) return;
-
-                const targetBranch = evt.branch_id;
-                const targetOnline = evt.online_shop_id;
-
-                // CRITICAL FIX: Implement intelligent filter enforcement to prevent cross-branch reload fatigue
-
-                // 1. Explicit View Filter Check: If user specifically filtered one location, ignore everything else.
-                if (selectedBranchId.value && String(targetBranch) !== String(selectedBranchId.value)) {
-                    return; // Ignore: Doesn't match active branch filter
-                }
-                if (selectedOnlineShopId.value && String(targetOnline) !== String(selectedOnlineShopId.value)) {
-                    return; // Ignore: Doesn't match active online store filter
-                }
-
-                // 2. Generic View Access Check: If viewing "All" (or local implicit view), restrict by user access set
-                if (!selectedBranchId.value && !selectedOnlineShopId.value) {
-                    const hasAccess = (locations.value || []).some(loc => {
-                        if (loc.type === 'branch' && String(loc.id) === String(targetBranch)) return true;
-                        if (loc.type === 'online_shop' && String(loc.id) === String(targetOnline)) return true;
-                        return false;
-                    });
-
-                    if (!hasAccess) {
-                        // Completely unrelated activity (e.g. User is in Palu, event is Gorontalo) -> SILENT IGNORE
-                        return;
-                    }
-                }
-
-                console.log('[Realtime] Verified match for current scope, refetching list...', evt.receipt_id);
-                fetchData(salesRecords.value.daily_sales?.current_page || 1);
-            });
-    }
 })
 
 onUnmounted(() => {
-    // Clean up listeners to prevent duplicate triggers/memory leaks
-    if (window.Echo) {
-        window.Echo.leave('stock-out');
-    }
 })
 </script>

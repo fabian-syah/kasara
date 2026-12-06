@@ -5,6 +5,7 @@ import { useInventoryStore } from "../../store/inventory";
 import { useAuthStore } from "../../store/auth";
 import { storeToRefs } from "pinia";
 import { useToast } from "../../composables/useToast";
+import { useRealtime, matchesRealtimeScope } from "../../composables/useRealtime";
 import api, {
   inventory as inventoryApi,
   productTypes as productTypesApi,
@@ -674,47 +675,53 @@ function changePage(page) {
  * Helper to filter incoming real-time stock events based on user location context
  * and active UI location filters.
  */
+const activeScopeBranchId = computed(() => (props.isEmbedded && props.branchId) ? props.branchId : effectiveBranchId.value);
+const activeScopeOnlineShopId = computed(() => (props.isEmbedded && props.onlineShopId) ? props.onlineShopId : effectiveOnlineShopId.value);
+
 const shouldProcessEchoEvent = (item) => {
   if (!item) return false;
-
-  // Extract placement/branch/shop info from the event payload
-  const itemBranchId = item.branch_id || (item.placement_type === 'branch' ? item.placement_id : null);
-  const itemShopId = item.online_shop_id || (item.placement_type === 'online_shop' ? item.placement_id : null);
-  const itemWarehouseId = item.warehouse_id || (item.placement_type === 'warehouse' ? item.placement_id : null);
-  const itemDistributorId = item.distributor_id || (item.placement_type === 'distributor' ? item.placement_id : null);
-
-  // 1. Active Specific UI Location Filter Context
-  if (selectedLocationKey.value && selectedLocationKey.value !== 'all') {
-    if (effectiveBranchId.value && String(itemBranchId) !== String(effectiveBranchId.value)) return false;
-    if (effectiveOnlineShopId.value && String(itemShopId) !== String(effectiveOnlineShopId.value)) return false;
-    if (effectiveWarehouseId.value && String(itemWarehouseId) !== String(effectiveWarehouseId.value)) return false;
-    if (effectiveDistributorId.value && String(itemDistributorId) !== String(effectiveDistributorId.value)) return false;
-    
-    // Filter mismatched empty mappings
-    if (effectiveBranchId.value && !itemBranchId) return false;
-    if (effectiveOnlineShopId.value && !itemShopId) return false;
-    if (effectiveWarehouseId.value && !itemWarehouseId) return false;
-    if (effectiveDistributorId.value && !itemDistributorId) return false;
-
-    return true;
-  }
-
-  // 2. Restrict by Global Context / User Assigned Assignment
-  const role = (authStore.userRole || '').toLowerCase();
-  const isPrivileged = ['super_admin', 'audit', 'owner', 'analist'].some(r => role.includes(r));
-  
-  // Privileged viewing "All Locations" receives all events
-  if (isPrivileged) return true;
-
-  // Standard staff are locked strictly to their defined assignments
-  const userBranchId = authStore.user?.branch_id;
-  const userShopId = authStore.user?.online_shop_id;
-
-  if (userBranchId && String(itemBranchId) !== String(userBranchId)) return false;
-  if (userShopId && String(itemShopId) !== String(userShopId)) return false;
-
-  return true;
+  return matchesRealtimeScope(item, authStore.user, authStore.userRole, {
+    branchId: activeScopeBranchId,
+    onlineShopId: activeScopeOnlineShopId,
+    warehouseId: effectiveWarehouseId,
+    distributorId: effectiveDistributorId,
+    pageMode: computed(() => props.pageMode),
+  });
 };
+
+useRealtime(
+  ['inventory', 'transfers', 'stock_opname'],
+  () => {
+    loadInventory(pagination.value.current_page || 1);
+  },
+  {
+    scope: {
+      branchId: activeScopeBranchId,
+      onlineShopId: activeScopeOnlineShopId,
+      warehouseId: effectiveWarehouseId,
+      distributorId: effectiveDistributorId,
+      pageMode: computed(() => props.pageMode),
+    },
+    onStockIn: (product) => {
+      if (!shouldProcessEchoEvent(product)) return;
+      const isHpItem = Boolean(product.imei) || product.product?.type === 'hp' || product.product?.has_imei;
+      if (activeTab.value === 'hp' && isHpItem && !debouncedSearch.value && filterProduct.value.length === 0 && filterBrand.value.length === 0) {
+        inventoryStore.pushNewProduct(product);
+        toast.success(`Stok baru masuk: ${product.product?.name || 'Item'}`);
+      } else if ((activeTab.value === 'hp' && isHpItem) || (activeTab.value === 'non-hp' && !isHpItem)) {
+        loadInventory(pagination.value.current_page || 1);
+      }
+    },
+    onStockOut: (stockOut) => {
+      if (!shouldProcessEchoEvent(stockOut)) return;
+      if (activeTab.value === 'hp') {
+        inventoryStore.handleStockOut(stockOut);
+      } else {
+        loadInventory(pagination.value.current_page || 1);
+      }
+    }
+  }
+);
 
 
 
@@ -737,26 +744,6 @@ onMounted(() => {
     }
   }, 300);
 
-  if (window.Echo) {
-    window.Echo.channel('inventory')
-      .listen('.StockInEvent', (e) => {
-        // Limit real-time ingestion to the active or allowed location
-        if (!shouldProcessEchoEvent(e.product)) return;
-
-        inventoryStore.pushNewProduct(e.product);
-        toast.success(`Stok baru masuk: ${e.product.product?.name || 'Item'}`);
-      });
-
-    window.Echo.channel('stock-out')
-      .listen('.StockOutEvent', (e) => {
-        // Limit stock out events to match selection context
-        const affectedItem = e.stockOut?.product || e.stockOut;
-        if (affectedItem && !shouldProcessEchoEvent(affectedItem)) return;
-
-        inventoryStore.handleStockOut(e.stockOut);
-      });
-  }
-
   setTimeout(() => {
     productTypesApi.list().then(res => {
       typeList.value = res.data.data;
@@ -773,11 +760,6 @@ onMounted(() => {
 onUnmounted(() => {
   document.removeEventListener('click', handleGlobalClick);
   document.removeEventListener('mousedown', handleClickOutside);
-
-  if (window.Echo) {
-    window.Echo.leave('inventory');
-    window.Echo.leave('stock-out');
-  }
 });
 
 function handleGlobalClick(e) {

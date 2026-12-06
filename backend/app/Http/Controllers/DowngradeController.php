@@ -359,6 +359,8 @@ class DowngradeController extends Controller
                 if ($imeiExisted) {
                     $msg .= " (Pemberitahuan: IMEI sudah ada di database sebelumnya dengan status: {$imeiStatus})";
                 }
+                \App\Support\RealtimeBroadcaster::emitStockOut($stockOut, 'created', true);
+
                 return response()->json([
                     'success' => true,
                     'message' => $msg,

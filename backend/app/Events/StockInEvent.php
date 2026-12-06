@@ -33,7 +33,7 @@ class StockInEvent implements ShouldBroadcastNow
      */
     public function broadcastOn()
     {
-        return new Channel('inventory');
+        return \App\Support\RealtimeBroadcaster::channelsForModel($this->product);
     }
 
     public function broadcastAs()

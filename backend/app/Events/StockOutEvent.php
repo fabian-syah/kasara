@@ -33,7 +33,7 @@ class StockOutEvent implements ShouldBroadcastNow
      */
     public function broadcastOn()
     {
-        return new Channel('stock-out');
+        return \App\Support\RealtimeBroadcaster::channelsForModel($this->stockOut);
     }
 
     public function broadcastAs()

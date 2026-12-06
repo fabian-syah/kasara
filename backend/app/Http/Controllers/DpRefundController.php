@@ -166,6 +166,8 @@ class DpRefundController extends Controller
                     'is_dp_settled' => true,
                 ]);
 
+                \App\Support\RealtimeBroadcaster::emitStockOut($stockOut, 'created', true);
+
                 return response()->json([
                     'success' => true,
                     'message' => 'Refund DP berhasil diproses. Uang DP dikembalikan ke customer.',

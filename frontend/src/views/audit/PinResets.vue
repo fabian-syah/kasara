@@ -4,6 +4,7 @@ import { ROLE_LABELS } from "../../utils/permissions";
 import { formatDate } from "../../utils/formatters";
 import { users as usersApi } from "../../api/axios";
 import { useToast } from "../../composables/useToast";
+import { useRealtime } from "../../composables/useRealtime";
 import { useAuthStore } from "../../store/auth";
 import {
     Users,
@@ -116,6 +117,10 @@ function getUserRoleName(user) {
     if (!user || !user.roles || !user.roles.length) return 'No Role';
     return ROLE_LABELS[user.roles[0].name] || user.roles[0].name;
 }
+
+useRealtime(['users'], () => {
+    fetchData();
+});
 
 onMounted(() => {
     fetchData();

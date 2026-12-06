@@ -2,6 +2,7 @@
 import { ref, onMounted, watch } from "vue";
 import api from "../../api/axios";
 import { useToast } from "../../composables/useToast";
+import { useRealtime } from "../../composables/useRealtime";
 import {
     Package,
     Loader2,
@@ -99,6 +100,10 @@ function formatCapacity(ram, storage) {
     if (/^\d+$/.test(val)) return val + 'GB';
     return val;
 }
+
+useRealtime(['transfers'], () => {
+    fetchOutgoing();
+});
 
 onMounted(() => {
     fetchOutgoing();

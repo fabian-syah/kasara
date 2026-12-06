@@ -503,6 +503,9 @@ class ImeiCorrectionController extends Controller
 
             Cache::increment('inv_version');
 
+            \App\Support\RealtimeBroadcaster::emit('inventory', 'updated', [], ['imei' => $imei]);
+            \App\Support\RealtimeBroadcaster::emit('sales', 'updated', [], ['imei' => $imei]);
+
             $condLabel = match ($newCondition) {
                 'new' => 'New',
                 'ex_ibox' => 'Ex ibox',

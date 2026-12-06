@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch, onMounted } from 'vue';
 import api from '../../api/axios';
+import { useRealtime } from '../../composables/useRealtime';
 import { PackageSearch, Boxes, AlertCircle, ShoppingBag } from 'lucide-vue-next';
 import { useAuthStore } from '../../store/auth';
 
@@ -27,6 +28,10 @@ const fetchSummary = async () => {
         isLoading.value = false;
     }
 };
+
+useRealtime(['inventory', 'sales', 'transfers'], () => {
+    fetchSummary();
+});
 
 onMounted(() => {
     fetchSummary();

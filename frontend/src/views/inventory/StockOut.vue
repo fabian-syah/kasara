@@ -3,6 +3,7 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { useRouter } from "vue-router";
 import { useToast } from "../../composables/useToast";
+import { useRealtime } from "../../composables/useRealtime";
 import api, { inventory as inventoryApi, branches as branchesApi, warehouses as warehousesApi, onlineShops as onlineShopsApi, distributors as distributorsApi, products as productsApi } from "../../api/axios";
 import { formatCurrency, parseCurrency } from "../../utils/formatters";
 // Scanner will be imported dynamically
@@ -630,10 +631,6 @@ onUnmounted(() => {
     if (html5QrCode) {
         html5QrCode.stop().catch(() => { });
     }
-    if (window.Echo) {
-        window.Echo.leave('inventory');
-        window.Echo.leave('stock-out');
-    }
 });
 
 // Region Logic
@@ -894,35 +891,36 @@ async function submitStockOut() {
     }
 }
 
+useRealtime(
+    ['inventory', 'transfers', 'stock_opname'],
+    () => {
+        fetchInventory();
+    },
+    {
+        onStockIn: (product) => {
+            if (inventoryItems.value.find(i => i.id === product.id)) return;
+            inventoryItems.value.unshift(product);
+            toast.success('Stok baru tersedia!');
+        },
+        onStockOut: (out) => {
+            if (out.items && Array.isArray(out.items)) {
+                out.items.forEach(outItem => {
+                    const idx = inventoryItems.value.findIndex(i => i.id === outItem.id);
+                    if (idx !== -1) {
+                        inventoryItems.value.splice(idx, 1);
+                    }
+                });
+            }
+        }
+    }
+);
+
 onMounted(() => {
     fetchInventory();
     fetchBranches();
     fetchCurrentBranch();
     fetchProvinces();
     fetchInventoryUsers();
-
-    if (window.Echo) {
-        window.Echo.channel('inventory')
-            .listen('.StockInEvent', (e) => {
-                const product = e.product;
-                if (inventoryItems.value.find(i => i.id === product.id)) return;
-                inventoryItems.value.unshift(product);
-                toast.success('Stok baru tersedia!');
-            });
-
-        window.Echo.channel('stock-out')
-            .listen('.StockOutEvent', (e) => {
-                const out = e.stockOut;
-                if (out.items && Array.isArray(out.items)) {
-                    out.items.forEach(outItem => {
-                        const idx = inventoryItems.value.findIndex(i => i.id === outItem.id);
-                        if (idx !== -1) {
-                            inventoryItems.value.splice(idx, 1);
-                        }
-                    });
-                }
-            });
-    }
 });
 </script>
 

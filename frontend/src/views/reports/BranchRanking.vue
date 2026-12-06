@@ -2,6 +2,7 @@
 import { ref, onMounted, computed } from 'vue';
 import api from '../../api/axios';
 import { formatCurrency, formatNumber } from '../../utils/formatters';
+import { useRealtime } from '../../composables/useRealtime';
 import {
     Trophy,
     TrendingUp,
@@ -208,6 +209,10 @@ const toggleShowZero = () => {
     showZero.value = !showZero.value;
     fetchRanking();
 };
+
+useRealtime(['sales', 'ranking'], () => {
+    fetchRanking();
+});
 
 onMounted(() => {
     const today = getTodayLocal();

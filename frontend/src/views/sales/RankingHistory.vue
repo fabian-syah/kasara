@@ -1227,6 +1227,7 @@ import {
 import axios from '../../api/axios'
 import { useAuthStore } from '../../store/auth'
 import { useToast } from '../../composables/useToast'
+import { useRealtime } from '../../composables/useRealtime'
 
 const authStore = useAuthStore()
 const toast = useToast()
@@ -2339,6 +2340,10 @@ watch(filteredBranches, (newBranches) => {
         }
     }
 }, { immediate: true });
+
+useRealtime(['sales', 'ranking'], () => {
+    fetchData()
+})
 
 onMounted(async () => {
     fetchGlobalFilters() // Always fetch distributors and products for filtering

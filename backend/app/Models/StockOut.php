@@ -55,29 +55,15 @@ class StockOut extends Model
             }
         });
 
-        // AUTOMATIC REALTIME BROADCAST: Trigger websocket event on ANY state change
-        static::created(function ($model) {
-            try {
-                broadcast(new StockOutEvent($model))->toOthers();
-            } catch (\Throwable $e) {
-                Log::warning("Reverb broadcast on created failed: " . $e->getMessage());
-            }
-        });
-
+        // AUTOMATIC REALTIME BROADCAST:
+        // Note: `created` is emitted explicitly by controllers via RealtimeBroadcaster::emitStockOut()
+        // after items/nonHpItems relations are attached and DB transaction commits.
         static::updated(function ($model) {
-            try {
-                broadcast(new StockOutEvent($model))->toOthers();
-            } catch (\Throwable $e) {
-                Log::warning("Reverb broadcast on updated failed: " . $e->getMessage());
-            }
+            \App\Support\RealtimeBroadcaster::emitStockOut($model, 'updated', true);
         });
 
         static::deleted(function ($model) {
-            try {
-                broadcast(new StockOutEvent($model))->toOthers();
-            } catch (\Throwable $e) {
-                Log::warning("Reverb broadcast on deleted failed: " . $e->getMessage());
-            }
+            \App\Support\RealtimeBroadcaster::emitStockOut($model, 'deleted', true);
         });
     }
 

@@ -439,6 +439,8 @@ class TukarTambahController extends Controller
                 if ($imeiExistedAny) {
                     $msg .= " (Pemberitahuan: Beberapa IMEI sudah ada di database sebelumnya, dan datanya telah diupdate.)";
                 }
+                \App\Support\RealtimeBroadcaster::emitStockOut($stockOut, 'created', true);
+
                 return response()->json([
                     'success' => true,
                     'message' => $msg,
