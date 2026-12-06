@@ -1633,7 +1633,9 @@ const fetchData = async (page = 1, silent = false) => {
         if (error.name === 'CanceledError' || error.name === 'AbortError' || axios.isCancel?.(error)) return
         console.error('Error fetching sales:', error)
     } finally {
-        if (!silent && salesAbortController === currentController) loading.value = false
+        if (salesAbortController === currentController) {
+            loading.value = false
+        }
     }
 }
 
@@ -1810,7 +1812,7 @@ const scheduleSilentReconcile = () => {
 useRealtime(
     ['sales', 'audit'],
     (evt) => {
-        if (evt?.domain === 'sales' && evt?.action === 'created') {
+        if (evt?.domain === 'sales' && ['created', 'updated'].includes(evt?.action)) {
             // Already applied optimistically at 0ms by onStockOut; quiet reconcile keeps summary exact
             scheduleSilentReconcile()
             return

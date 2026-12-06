@@ -4600,8 +4600,6 @@ class StockOutController extends Controller
             ]);
 
             DB::commit();
-            \App\Support\RealtimeBroadcaster::emit('sales', 'cancelled', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['id' => $stockOut->id]);
-            \App\Support\RealtimeBroadcaster::emit('inventory', 'updated', \App\Support\RealtimeBroadcaster::extractLocations($stockOut), ['stock_out_id' => $stockOut->id]);
             return response()->json([
                 'message' => 'Penjualan berhasil dibatalkan dan stok dikembalikan.',
                 'data' => $stockOut

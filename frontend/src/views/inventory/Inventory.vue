@@ -360,6 +360,7 @@ const filterSearchQuery = reactive({
 async function loadInventory(page = 1, silent = false) {
   if (inventoryController) inventoryController.abort();
   inventoryController = new AbortController();
+  const currentController = inventoryController;
 
   if (!silent) isLoading.value = true;
   try {
@@ -411,7 +412,7 @@ async function loadInventory(page = 1, silent = false) {
     console.error("Error loading inventory:", error);
     if (!silent) toast.error("Gagal memuat data inventory");
   } finally {
-    if (!silent) {
+    if (inventoryController === currentController) {
       isLoading.value = false;
       isInitialLoading.value = false;
     }

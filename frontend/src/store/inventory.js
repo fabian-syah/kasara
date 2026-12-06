@@ -65,13 +65,17 @@ export const useInventoryStore = defineStore('inventory', () => {
     const totalValue = computed(() => stateTotalValue.value)
 
     // Actions
+    let latestFetchId = 0
     async function fetchProducts(params = {}, silent = false) {
+        const fetchId = ++latestFetchId
         if (!silent) {
             isLoading.value = true
         }
         try {
             const m = await import('../api/axios');
             const response = await m.inventory.list(params);
+
+            if (fetchId !== latestFetchId) return
 
             // Backend returns pagination object { current_page, data: [...], ... }
             if (response.data.data) {
@@ -99,7 +103,7 @@ export const useInventoryStore = defineStore('inventory', () => {
             }
             console.error('Failed to fetch products:', error)
         } finally {
-            if (!silent) {
+            if (fetchId === latestFetchId) {
                 isLoading.value = false
             }
         }
