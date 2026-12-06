@@ -94,9 +94,14 @@ export const useInventoryStore = defineStore('inventory', () => {
             // Categories logic (optional or separate API)
             // categories.value = ...
         } catch (error) {
+            if (error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError' || error?.name === 'AbortError') {
+                return
+            }
             console.error('Failed to fetch products:', error)
         } finally {
-            isLoading.value = false
+            if (!silent) {
+                isLoading.value = false
+            }
         }
     }
 

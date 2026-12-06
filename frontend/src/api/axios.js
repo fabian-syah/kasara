@@ -46,6 +46,9 @@ api.interceptors.request.use(
 api.interceptors.response.use(
     (response) => response,
     (error) => {
+        if (axios.isCancel(error) || error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError' || error?.name === 'AbortError') {
+            return Promise.reject(error)
+        }
         if (error.response) {
             switch (error.response.status) {
                 case 401:
