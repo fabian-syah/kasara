@@ -141,40 +141,57 @@ export const useInventoryStore = defineStore('inventory', () => {
 
     // Real-time Actions
     function pushNewProduct(newProduct) {
-        // Determine unique ID key (works for both ProductDetail and Inventory models if they have 'id')
-        // Check if item already exists (Upsert)
+        if (!newProduct) return;
+        const isNonHp = newProduct.imei === undefined && newProduct.quantity !== undefined;
+
+        if (isNonHp) {
+            const index = products.value.findIndex(p =>
+                p.product_id === newProduct.product_id &&
+                String(p.placement_type || '') === String(newProduct.placement_type || '') &&
+                String(p.placement_id || '') === String(newProduct.placement_id || '') &&
+                String(p.user_id || '') === String(newProduct.user_id || '')
+            );
+            if (index > -1) {
+                const curr = products.value[index];
+                const newQty = Number(newProduct.total_quantity ?? newProduct.quantity ?? 0);
+                products.value[index] = {
+                    ...curr,
+                    ...newProduct,
+                    quantity: newQty,
+                    total_quantity: newQty,
+                };
+                return;
+            }
+        }
+
         const index = products.value.findIndex(p => p.id === newProduct.id);
 
         if (index > -1) {
-            // Update existing
             products.value[index] = { ...products.value[index], ...newProduct };
         } else {
-            // Add new to top
             products.value.unshift(newProduct);
-            // Optional: You might want to remove the last item if pagination is strict, 
-            // but for real-time 'live' feel, accumulating is usually fine until refresh.
         }
     }
 
     function handleStockOut(data) {
-        // data can be a StockOut object which contains items
         if (!data) return;
 
         // For HP items (items relation)
         if (Array.isArray(data.items)) {
             data.items.forEach(item => {
-                // Item here is ProductDetail (from StockOut->items relation)
-                // We want to update the status of this item in our list to 'sold' or 'out'
-                // The StockOut controller updates status to 'sold', 'transfer', etc.
-                // But the event payload $stockOut->items might just contain the pivot or the current state.
-                // Actually StockOutController: $stockOut->items()->attach($detail->id);
-                // $stockOut->load(['items.product']) returns the ProductDetail models.
-                // Their status should be updated in DB by Controller before dispatch.
-                // So 'item' should have the new status.
-
-                updateProduct(item.id, { status: item.status });
+                updateProduct(item.id, {
+                    status: item.status,
+                    placement_type: item.placement_type,
+                    placement_id: item.placement_id,
+                });
             });
         }
+
+        // Resolve source location from StockOut payload so Non-HP matches exact placement
+        const sourceType = data.branch_id
+            ? 'branch'
+            : (data.online_shop_id ? 'online_shop' : (data.warehouse_id ? 'warehouse' : null));
+        const sourceId = data.branch_id ?? data.online_shop_id ?? data.warehouse_id ?? null;
 
         // For Non-HP items
         let nonHpItems = data.non_hp_items;
@@ -184,16 +201,17 @@ export const useInventoryStore = defineStore('inventory', () => {
 
         if (Array.isArray(nonHpItems)) {
             nonHpItems.forEach(item => {
-                // Find inventory record by product_id
-                // Note: This matches assuming the user looking is the one who owns the inventory or viewing the same placement
-                // Since StockOutEvent is broadcasted to 'stock-out' channel, everyone receives it.
-                // We should only update if our local list contains this product_id.
-                const productInStore = products.value.find(p => p.product_id === item.product_id);
+                const productInStore = products.value.find(p => {
+                    if (Number(p.product_id) !== Number(item.product_id)) return false;
+                    if (sourceType && sourceId) {
+                        return String(p.placement_type) === String(sourceType) && String(p.placement_id) === String(sourceId);
+                    }
+                    return true;
+                });
                 if (productInStore) {
-                    // Update quantity
-                    // Ensure we don't go below 0 visually
-                    const newQty = Math.max(0, parseInt(productInStore.quantity) - parseInt(item.quantity));
-                    updateProduct(productInStore.id, { quantity: newQty });
+                    const currentQty = parseInt(productInStore.total_quantity ?? productInStore.quantity ?? 0);
+                    const newQty = Math.max(0, currentQty - parseInt(item.quantity || 0));
+                    updateProduct(productInStore.id, { quantity: newQty, total_quantity: newQty });
                 }
             });
         }

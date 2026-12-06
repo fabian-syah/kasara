@@ -139,18 +139,20 @@ class RealtimeBroadcaster
         $isInventory = $item instanceof Inventory;
         $logId = $log?->id;
 
-        self::afterCommit(static function () use ($item, $itemId, $isProductDetail, $isInventory, $logId, $action): void {
+        self::afterCommit(static function () use ($item, $log, $itemId, $isProductDetail, $isInventory, $logId, $action): void {
             $freshItem = $item;
-            if ($itemId && $isProductDetail) {
+            if ($itemId && $isProductDetail && (!$item->relationLoaded('product') || !$item->relationLoaded('placement'))) {
                 $freshItem = ProductDetail::with(['product', 'distributor', 'user', 'placement'])->find($itemId) ?? $item;
-            } elseif ($itemId && $isInventory) {
+            } elseif ($itemId && $isInventory && (!$item->relationLoaded('product') || !$item->relationLoaded('placement'))) {
                 $freshItem = Inventory::with(['product', 'user', 'distributor', 'placement'])->find($itemId) ?? $item;
             }
 
             broadcast(new StockInEvent($freshItem));
 
             if ($logId) {
-                $freshLog = InventoryLog::with(['product', 'user', 'distributor', 'branch', 'warehouse', 'onlineShop'])->find($logId);
+                $freshLog = ($log && $log->relationLoaded('product') && $log->relationLoaded('user'))
+                    ? $log
+                    : InventoryLog::with(['product', 'user', 'distributor', 'branch', 'warehouse', 'onlineShop'])->find($logId);
                 if ($freshLog) {
                     broadcast(new InventoryLogEvent($freshLog));
                 }
@@ -164,6 +166,56 @@ class RealtimeBroadcaster
         });
     }
 
+    /**
+     * Batch-load relations once and broadcast StockInEvent + InventoryLogEvent without N+1 queries.
+     */
+    public static function emitStockInBatch(array $items, array $logsByItemId = [], string $action = 'created'): void
+    {
+        if (empty($items)) {
+            return;
+        }
+
+        self::afterCommit(static function () use ($items, $logsByItemId, $action): void {
+            $collection = new \Illuminate\Database\Eloquent\Collection($items);
+            $first = $collection->first();
+            if ($first instanceof ProductDetail) {
+                $collection->loadMissing(['product', 'distributor', 'user', 'placement']);
+            } elseif ($first instanceof Inventory) {
+                $collection->loadMissing(['product', 'user', 'distributor', 'placement']);
+            }
+
+            if (!empty($logsByItemId)) {
+                $logCol = new \Illuminate\Database\Eloquent\Collection(array_values($logsByItemId));
+                $logCol->loadMissing(['product', 'user', 'distributor', 'branch', 'warehouse', 'onlineShop']);
+            }
+
+            $locationsSeen = [];
+            $batchedLocations = [];
+
+            foreach ($collection as $freshItem) {
+                broadcast(new StockInEvent($freshItem));
+
+                $log = $logsByItemId[$freshItem->id] ?? null;
+                if ($log) {
+                    broadcast(new InventoryLogEvent($log));
+                }
+
+                foreach (self::extractLocations($freshItem) as $loc) {
+                    $key = "{$loc['type']}:{$loc['id']}";
+                    if (!isset($locationsSeen[$key])) {
+                        $locationsSeen[$key] = true;
+                        $batchedLocations[] = $loc;
+                    }
+                }
+            }
+
+            broadcast(new DomainDataChanged('inventory', $action, $batchedLocations, [
+                'count' => $collection->count(),
+                'type' => ($first instanceof ProductDetail) ? 'hp' : 'non-hp',
+            ]));
+        });
+    }
+
     public static function emitStockOut(StockOut $stockOut, string $action = 'created', bool $toOthers = true): void
     {
         $stockOutId = $stockOut->id;
@@ -171,8 +223,10 @@ class RealtimeBroadcaster
         self::afterCommit(static function () use ($stockOutId, $action, $toOthers): void {
             $fresh = StockOut::with([
                 'items.product',
+                'items.distributor',
                 'nonHpItems.product',
                 'nonHpDetails.product',
+                'nonHpDetails.distributor',
                 'user.branch',
                 'user.onlineShop',
                 'user.warehouse',

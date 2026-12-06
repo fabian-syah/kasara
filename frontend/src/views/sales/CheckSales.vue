@@ -1677,15 +1677,194 @@ const formatNumber = (num) => {
     return new Number(num).toLocaleString('id-ID')
 }
 
+const NON_SALES_REALTIME_CATEGORIES = new Set([
+    'barang_masuk',
+    'pindah_cabang',
+    'retur',
+    'retur_suplier',
+    'kesalahan_input',
+    'unit_rusak',
+    'hilang',
+    'out',
+    'keluar',
+])
+
+const buildOptimisticSalesRow = (evt) => {
+    const cat = String(evt.category || '').toLowerCase()
+    const items = []
+
+    if (Array.isArray(evt.items)) {
+        evt.items.forEach((hp) => {
+            items.push({
+                name: (evt.is_bundle ? '📦 ' : '') + (hp.product?.name || 'HP Unit'),
+                qty: 1,
+                price: Number(hp.pivot?.selling_price ?? hp.selling_price ?? 0),
+                original_price: Number(hp.pivot?.selling_price ?? hp.selling_price ?? 0),
+                item_discount: Number(hp.pivot?.item_discount ?? 0),
+                brand: hp.product?.brand || '-',
+                type: 'HP',
+                is_hp: true,
+                imei: hp.imei || '-',
+                ram: hp.ram || null,
+                storage: hp.storage || null,
+                color: hp.color || null,
+                condition: hp.condition || null,
+                distributor_name: hp.distributor?.name || hp.supplier_name || 'KOSONG',
+                notes: hp.pivot?.notes || null,
+                category: evt.category,
+            })
+        })
+    }
+
+    const nhpList = Array.isArray(evt.non_hp_details)
+        ? evt.non_hp_details
+        : (Array.isArray(evt.nonHpDetails) ? evt.nonHpDetails : [])
+
+    if (nhpList.length > 0) {
+        nhpList.forEach((nhp) => {
+            items.push({
+                name: (evt.is_bundle ? '📦 ' : '') + (nhp.product?.name || 'Item Non-HP'),
+                qty: Number(nhp.quantity || 1),
+                price: Number(nhp.selling_price ?? 0),
+                original_price: Number(nhp.selling_price ?? 0),
+                item_discount: Number(nhp.item_discount ?? 0),
+                brand: nhp.product?.brand || '-',
+                type: 'Item',
+                is_hp: false,
+                imei: '-',
+                distributor_name: nhp.distributor?.name || 'KOSONG',
+                notes: nhp.notes || null,
+                category: evt.category,
+            })
+        })
+    } else if (Array.isArray(evt.non_hp_items)) {
+        evt.non_hp_items.forEach((nhp) => {
+            items.push({
+                name: nhp.name || nhp.product_name || 'Item Non-HP',
+                qty: Number(nhp.quantity || 1),
+                price: Number(nhp.selling_price ?? 0),
+                original_price: Number(nhp.selling_price ?? 0),
+                item_discount: Number(nhp.item_discount ?? 0),
+                brand: '-',
+                type: 'Item',
+                is_hp: false,
+                imei: '-',
+                distributor_name: '-',
+                notes: nhp.notes || null,
+                category: evt.category,
+            })
+        })
+    }
+
+    const sellPrice = Number(evt.selling_price ?? evt.paid_amount ?? 0)
+    const grandTotal = ['refund', 'angkat_barang', 'refund_dp'].includes(cat)
+        ? -Math.abs(sellPrice)
+        : (cat === 'tukar_unit' ? 0 : sellPrice)
+
+    return {
+        id: evt.id,
+        order_no: evt.receipt_id,
+        receipt_id: evt.receipt_id,
+        created_at: evt.created_at || new Date().toISOString(),
+        date: evt.created_at || new Date().toISOString(),
+        reporting_date: evt.reporting_date,
+        customer_name: evt.customer_name || evt.receiver_name || evt.shopee_receiver || '-',
+        customer_phone: evt.customer_phone || evt.customer_wa || evt.shopee_phone || null,
+        customer_wa: evt.customer_wa || evt.customer_phone || evt.shopee_phone || null,
+        category: evt.category,
+        items,
+        grand_total: grandTotal,
+        global_discount_value: Number(evt.global_discount_value ?? 0),
+        total_discount: Number(evt.total_discount ?? 0),
+        inventory_user: evt.inventory_user || null,
+        inventory_user_name: evt.inventory_user?.name || null,
+        sales_account: evt.sales_account || null,
+        transaction_pin: evt.transaction_pin || null,
+        notes: evt.notes || null,
+        status: cat === 'cancel_penjualan' ? 'Dibatalkan' : (cat === 'dp' ? 'Belum Lunas' : 'Lunas'),
+        branch: evt.branch || evt.user?.branch || null,
+        user: evt.user || null,
+        payment_method_name: evt.payment_method?.name || '-',
+        proof_image: evt.proof_image || null,
+        payment_proof_image: evt.payment_proof_image || null,
+        payment_proof_images: evt.payment_proof_images || [],
+        shopee_province: evt.shopee_province || null,
+        shopee_city: evt.shopee_city || null,
+        shopee_district: evt.shopee_district || null,
+        shopee_village: evt.shopee_village || null,
+        shopee_address: evt.shopee_address || null,
+        audit_score: null,
+        audit_answered: 0,
+        audit_total: 0,
+    }
+}
+
+let salesReconcileTimer = null
+const scheduleSilentReconcile = () => {
+    if (salesReconcileTimer) clearTimeout(salesReconcileTimer)
+    salesReconcileTimer = setTimeout(() => {
+        fetchData(salesRecords.value.daily_sales?.current_page || 1, true)
+    }, 1500)
+}
+
 useRealtime(
     ['sales', 'audit'],
-    () => {
+    (evt) => {
+        if (evt?.domain === 'sales' && evt?.action === 'created') {
+            // Already applied optimistically at 0ms by onStockOut; quiet reconcile keeps summary exact
+            scheduleSilentReconcile()
+            return
+        }
         fetchData(salesRecords.value.daily_sales?.current_page || 1, true)
     },
     {
         scope: {
             branchId: selectedBranchId,
             onlineShopId: selectedOnlineShopId,
+        },
+        onStockOut: (evt) => {
+            const cat = String(evt?.category || '').toLowerCase()
+            if (!cat || NON_SALES_REALTIME_CATEGORIES.has(cat)) return
+
+            const list = salesRecords.value.daily_sales?.data
+            if (!Array.isArray(list)) {
+                scheduleSilentReconcile()
+                return
+            }
+
+            // Only inject immediately if viewing page 1 and date filter covers this transaction
+            const currentPage = salesRecords.value.daily_sales?.current_page || 1
+            if (currentPage !== 1) return
+
+            if (selectedPeriod.value === 'daily' && evt.reporting_date && filters.value.start_date) {
+                if (String(evt.reporting_date).slice(0, 10) !== String(filters.value.start_date).slice(0, 10)) {
+                    return
+                }
+            }
+
+            const newRow = buildOptimisticSalesRow(evt)
+            const existingIdx = list.findIndex(r => r.id === newRow.id || (r.order_no && r.order_no === newRow.order_no))
+            if (existingIdx !== -1) {
+                list[existingIdx] = { ...list[existingIdx], ...newRow }
+            } else {
+                list.unshift(newRow)
+                if (salesRecords.value.daily_sales) {
+                    salesRecords.value.daily_sales.total = (salesRecords.value.daily_sales.total || 0) + 1
+                }
+                // Optimistically update summary cards immediately (0ms)
+                const sum = salesRecords.value.report_summary
+                if (sum && cat !== 'cancel_penjualan') {
+                    const delta = Number(newRow.grand_total || 0)
+                    if (['refund', 'refund_dp', 'angkat_barang'].includes(cat)) {
+                        sum.omset_bersih = Number(sum.omset_bersih || 0) - Math.abs(delta)
+                    } else if (cat !== 'tukar_unit') {
+                        sum.payment_total = Number(sum.payment_total || 0) + delta
+                        sum.omset_bersih = Number(sum.omset_bersih || 0) + delta
+                    }
+                }
+            }
+
+            scheduleSilentReconcile()
         }
     }
 )
@@ -1699,5 +1878,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+    if (salesReconcileTimer) clearTimeout(salesReconcileTimer)
 })
 </script>

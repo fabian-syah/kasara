@@ -231,7 +231,7 @@ export function getSubscribedChannelNames(user, roleName = null) {
 export function useRealtime(domains, onSync, options = {}) {
     const authStore = useAuthStore();
     const domainList = Array.isArray(domains) ? domains : [domains];
-    const debounceMs = options.debounceMs ?? 100;
+    const debounceMs = options.debounceMs ?? 30;
     const resyncOnReconnect = options.resyncOnReconnect ?? true;
     const scope = options.scope || {};
 

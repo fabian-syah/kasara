@@ -324,6 +324,7 @@ class AuditController extends Controller
             $questions = Question::all()->groupBy('category');
             $paymentMethods = PaymentMethod::all()->keyBy('id');
             $distributors = Distributor::all()->keyBy('id');
+            $productTypes = \App\Models\ProductType::with('brand')->get()->keyBy('id');
 
             // Define a manual helper because closures inside Octane can be tricky
             $helper_scopeUser = function ($q) use ($branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $isInventoryRole, $userId) {
@@ -2241,15 +2242,15 @@ class AuditController extends Controller
 
 
             $receiptIds = collect($paginatedSales->items())->pluck('receipt_id')->unique()->toArray();
-            $ttData = \App\Models\TukarTambah::with(['incomingProductType', 'distributor'])
+            $ttData = \App\Models\TukarTambah::with(['incomingProductType.brand', 'distributor'])
                 ->whereIn('receipt_id', $receiptIds)
                 ->get()
                 ->keyBy(fn($item) => strtolower(trim($item->receipt_id)));
-            $dgData = \App\Models\Downgrade::with(['incomingProductType', 'distributor'])
+            $dgData = \App\Models\Downgrade::with(['incomingProductType.brand', 'distributor'])
                 ->whereIn('receipt_id', $receiptIds)
                 ->get()
                 ->keyBy(fn($item) => strtolower(trim($item->receipt_id)));
-            $ueData = \App\Models\UnitExchange::with(['incomingProductType', 'distributor'])
+            $ueData = \App\Models\UnitExchange::with(['incomingProductType.brand', 'distributor'])
                 ->whereIn('receipt_id', $receiptIds)
                 ->get()
                 ->keyBy(fn($item) => strtolower(trim($item->receipt_id)));
@@ -2257,7 +2258,19 @@ class AuditController extends Controller
                 ->get()
                 ->keyBy(fn($item) => strtolower(trim($item->receipt_id)));
 
-            $dailySales = collect($paginatedSales->items())->map(function ($trx) use ($branches, $onlineShops, $warehouses, $questions, $paymentMethods, $distributors, $ttData, $dgData, $ueData, $rfData) {
+            // Batch-load any fallback non-HP products referenced in JSON column to prevent N+1 Product::find
+            $fallbackNonHpProductIds = collect($paginatedSales->items())
+                ->filter(fn($t) => $t->nonHpDetails->isEmpty() && is_array($t->non_hp_items))
+                ->flatMap(fn($t) => collect($t->non_hp_items)->pluck('product_id'))
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+            $fallbackProducts = !empty($fallbackNonHpProductIds)
+                ? \App\Models\Product::whereIn('id', $fallbackNonHpProductIds)->get()->keyBy('id')
+                : collect();
+
+            $dailySales = collect($paginatedSales->items())->map(function ($trx) use ($branches, $onlineShops, $warehouses, $questions, $paymentMethods, $distributors, $productTypes, $fallbackProducts, $ttData, $dgData, $ueData, $rfData) {
                 $details = [];
                 $catLower = strtolower($trx->category);
                 $receiptId = $trx->receipt_id;
@@ -2288,8 +2301,8 @@ class AuditController extends Controller
                         if (is_array($inItemsRaw) && count($inItemsRaw) > 0) {
                             $isMulti = true;
                             foreach ($inItemsRaw as $inItem) {
-                                $inProdType = \App\Models\ProductType::with('brand')->find($inItem['product_type_id'] ?? 0);
-                                $inDist = \App\Models\Distributor::find($inItem['distributor_id'] ?? $exchangeInfo->distributor_id);
+                                $inProdType = $productTypes->get($inItem['product_type_id'] ?? 0);
+                                $inDist = $distributors->get($inItem['distributor_id'] ?? $exchangeInfo->distributor_id);
                                 $imeis = $inItem['imeis'] ?? [];
                                 if (empty($imeis))
                                     $imeis = ['-'];
@@ -2491,7 +2504,7 @@ class AuditController extends Controller
                 if (empty($details) && $trx->non_hp_items && is_array($trx->non_hp_items)) {
                     foreach ($trx->non_hp_items as $item) {
                         $pId = $item['product_id'] ?? null;
-                        $prod = $pId ? \App\Models\Product::find($pId) : null;
+                        $prod = $pId ? $fallbackProducts->get($pId) : null;
 
                         $details[] = [
                             'name' => ($trx->is_bundle ? '📦 ' : '') . ($prod->name ?? 'Item Non-HP'),
@@ -2644,7 +2657,7 @@ class AuditController extends Controller
                         if ($originalTrx->items->isNotEmpty()) {
                             $firstItem = $originalTrx->items->first();
                             $dId = $firstItem->distributor_id ?? $firstItem->pivot?->distributor_id;
-                            $dist = $dId ? \App\Models\Distributor::find($dId) : null;
+                            $dist = $dId ? $distributors->get($dId) : null;
                             $distName = $dist ? $dist->name : ($firstItem->supplier_name ?? '-');
                             $imei = $firstItem->imei ?? '-';
                             $brand = $firstItem->product?->brand ?? '-';

@@ -262,9 +262,7 @@ class StockInController extends Controller
 
                 DB::commit();
 
-                foreach ($results as $inv) {
-                    \App\Support\RealtimeBroadcaster::emitStockIn($inv, $logsByInvId[$inv->id] ?? null);
-                }
+                \App\Support\RealtimeBroadcaster::emitStockInBatch($results, $logsByInvId ?? []);
                 
                 \Illuminate\Support\Facades\Cache::increment('inv_version');
 
@@ -427,9 +425,7 @@ class StockInController extends Controller
 
                 DB::commit();
 
-                foreach ($newDetails as $detail) {
-                    \App\Support\RealtimeBroadcaster::emitStockIn($detail, $hpLogsByDetailId[$detail->id] ?? null);
-                }
+                \App\Support\RealtimeBroadcaster::emitStockInBatch($newDetails, $hpLogsByDetailId ?? []);
 
                 // Log duplicates as failed inputs
                 if (count($duplicates) > 0) {
