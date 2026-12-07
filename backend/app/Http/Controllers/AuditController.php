@@ -318,10 +318,11 @@ class AuditController extends Controller
             $salesCategories = array_merge($successCategories, $activityCategories);
 
             // Optimization: Pre-fetch meta data to avoid N+1 in loops
+            $isLite = $request->boolean('lite');
             $branches = Branch::all()->keyBy('id');
             $onlineShops = OnlineShop::all()->keyBy('id');
             $warehouses = Warehouse::all()->keyBy('id');
-            $questions = Question::all()->groupBy('category');
+            $questions = $isLite ? collect() : Question::all()->groupBy('category');
             $paymentMethods = PaymentMethod::all()->keyBy('id');
             $distributors = Distributor::all()->keyBy('id');
             $productTypes = \App\Models\ProductType::with('brand')->get()->keyBy('id');
@@ -364,14 +365,13 @@ class AuditController extends Controller
             // Normalize categories before parallel execution
             $normalizedSalesCategories = array_unique(array_map(function ($c) {
                 return strtolower(str_replace(' ', '_', $c)); }, $salesCategories));
-            $isLite = $request->boolean('lite');
 
             // Use Octane to run independent queries in parallel
             [$paginatedSales, $brandSalesRaw, $csSalesRaw, $dailyHistoryRaw, $typeStatsRaw, $conditionStatsRaw, $distributorStatsRaw, $soldProducts, $soldDistributors, $reportSummary] = Octane::concurrently([
                 // 1. Paginated Sales Query
                 function () use ($normalizedSalesCategories, $startDate, $endDate, $requestedCategory, $requestedSearch, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $isAnalist, $isInventoryRole, $userId, $userName) {
 
-                    return StockOut::with(['items.product', 'items.distributor', 'nonHpDetails.product', 'nonHpDetails.distributor', 'user.branch', 'user.onlineShop', 'inventoryUser.branch', 'inventoryUser.onlineShop', 'branch', 'onlineShop', 'auditAnswers.auditor', 'paymentMethod', 'cancelledByUser'])
+                    return StockOut::with(['items.product', 'nonHpDetails.product', 'user', 'inventoryUser', 'auditAnswers.auditor', 'cancelledByUser'])
                         ->whereIn(DB::raw("LOWER(REPLACE(category, ' ', '_'))"), $normalizedSalesCategories)
                         ->where(function ($q) use ($startDate, $endDate) {
                             $startTS = $startDate . ' 05:00:00';
@@ -1357,7 +1357,7 @@ class AuditController extends Controller
                 },
 
                 // 10. Unified Report Summary
-                function () use ($salesCategories, $startDate, $endDate, $stockStartDate, $stockEndDate, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $requestedLocationType, $paymentMethods, $distributors, $isUnrestricted, $isAnalist, $isSuperAdmin, $currentRoles, $isInventoryRole, $userId, $userName) {
+                function () use ($isLite, $salesCategories, $startDate, $endDate, $stockStartDate, $stockEndDate, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $requestedLocationType, $paymentMethods, $distributors, $productTypes, $isUnrestricted, $isAnalist, $isSuperAdmin, $currentRoles, $isInventoryRole, $userId, $userName) {
                     try {
                         $allowedGlobalRoles = ['super_admin', 'analist', 'analis', 'owner', 'Owner', 'pimpinan', 'management', 'developer', 'pimpinan_pusat', 'audit'];
                         $isGlobalUnrestricted = !empty(array_intersect($allowedGlobalRoles, $currentRoles));
@@ -1833,7 +1833,8 @@ class AuditController extends Controller
                             }
                         }
 
-                        foreach ($hpItemsQuery->select('products.name', 'products.brand', 'product_details.distributor_id', 'product_details.storage', 'product_details.cost_price', 'stock_out_items.selling_price as item_price', 'stock_out_items.item_discount', 'stock_outs.category', 'product_details.imei', 'stock_outs.selling_price as total_diff', 'stock_outs.notes', 'stock_outs.sales_account', 'stock_outs.paid_amount', 'stock_outs.selling_price as trx_selling_price', 'stock_outs.receipt_id', 'stock_outs.total_discount')->get() as $hp) {
+                        $hpItems = $hpItemsQuery->select('products.name', 'products.brand', 'product_details.distributor_id', 'product_details.storage', 'product_details.cost_price', 'stock_out_items.selling_price as item_price', 'stock_out_items.item_discount', 'stock_outs.category', 'product_details.imei', 'stock_outs.selling_price as total_diff', 'stock_outs.notes', 'stock_outs.sales_account', 'stock_outs.paid_amount', 'stock_outs.selling_price as trx_selling_price', 'stock_outs.receipt_id', 'stock_outs.total_discount')->get();
+                        foreach ($hpItems as $hp) {
                             $catLower = $resolveActualCategory($hp->category, $hp->notes, $hp->sales_account);
                             if (in_array($catLower, ['refund', 'retur', 'angkat_barang', 'tukar_unit', 'tukar_tambah', 'downgrade'])) {
                                 $key = $catLower === 'downgrade' ? 'out_dg' : $catLower;
@@ -1906,7 +1907,7 @@ class AuditController extends Controller
                                 if (is_array($inItemsRaw) && count($inItemsRaw) > 0) {
                                     $hasMulti = true;
                                     foreach ($inItemsRaw as $inItem) {
-                                        $inProdType = \App\Models\ProductType::find($inItem['product_type_id'] ?? 0);
+                                        $inProdType = $productTypes->get($inItem['product_type_id'] ?? 0);
                                         $imeis = $inItem['imeis'] ?? [];
                                         if (empty($imeis))
                                             $imeis = ['-'];
@@ -2080,79 +2081,81 @@ class AuditController extends Controller
 
 
 
-                        // IMEI Stock - current available stock
-                        $alStock = DB::table('product_details')
-                            ->join('products', 'product_details.product_id', '=', 'products.id')
-                            ->leftJoin('distributors', 'product_details.distributor_id', '=', 'distributors.id')
-                            ->where('product_details.status', 'available')
-                            ->when($requestedDistributorId, fn($q) => $q->where('product_details.distributor_id', $requestedDistributorId));
+                        if (!$isLite) {
+                            // IMEI Stock - current available stock
+                            $alStock = DB::table('product_details')
+                                ->join('products', 'product_details.product_id', '=', 'products.id')
+                                ->leftJoin('distributors', 'product_details.distributor_id', '=', 'distributors.id')
+                                ->where('product_details.status', 'available')
+                                ->when($requestedDistributorId, fn($q) => $q->where('product_details.distributor_id', $requestedDistributorId));
 
-                        $applyStockScope($alStock);
-                        foreach ($alStock->select('products.name', 'product_details.distributor_id', DB::raw('count(*) as qty'))->groupBy('products.name', 'product_details.distributor_id')->get() as $s) {
-                            $cat = $getCategoryByItem($s->distributor_id, false, $s->name);
-                            $cleanName = trim($s->name);
-                            if (!isset($rawStockDetails[$cat]))
-                                $rawStockDetails[$cat] = [];
-                            if (!isset($stockReport[$cat]))
-                                $stockReport[$cat] = 0;
-                            $rawStockDetails[$cat][$cleanName] = ($rawStockDetails[$cat][$cleanName] ?? 0) + $s->qty;
-                            $stockReport[$cat] += $s->qty;
-                        }
-
-                        // Use a slightly more optimized approach for NHP stock to find distributors
-                        $oStock = DB::table('inventories')
-                            ->join('products', 'inventories.product_id', '=', 'products.id')
-                            ->where('inventories.quantity', '>', 0)
-                            ->when($requestedDistributorId, fn($q) => $q->where('inventories.distributor_id', $requestedDistributorId));
-                        $applyStockScope($oStock);
-
-                        $oStockItems = $oStock->select('products.name', 'inventories.quantity', 'inventories.distributor_id', 'inventories.product_id', 'inventories.placement_type', 'inventories.placement_id')->get();
-
-                        $oStockLogMemo = [];
-                        foreach ($oStockItems as $s) {
-                            $did = $s->distributor_id;
-
-                            // Fallback to logs if distributor_id is missing in inventories table - Memoized to fix N+1 latency
-                            if (!$did) {
-                                $lType = strtolower($s->placement_type ?? '');
-                                $lId = $s->placement_id;
-                                $cKey = "{$s->product_id}_{$lType}_{$lId}";
-
-                                if (array_key_exists($cKey, $oStockLogMemo)) {
-                                    $did = $oStockLogMemo[$cKey];
-                                } else {
-                                    $lastLog = DB::table('inventory_logs')
-                                        ->where('product_id', $s->product_id)
-                                        ->where('type', 'in')
-                                        ->where(function ($q) use ($s) {
-                                            $pt = strtolower($s->placement_type ?? '');
-                                            if (str_contains($pt, 'branch'))
-                                                $q->where('branch_id', $s->placement_id);
-                                            elseif (str_contains($pt, 'warehouse'))
-                                                $q->where('warehouse_id', $s->placement_id);
-                                            elseif (str_contains($pt, 'online_shop'))
-                                                $q->where('online_shop_id', $s->placement_id);
-                                        })
-                                        ->latest()
-                                        ->first();
-                                    $did = $lastLog->distributor_id ?? null;
-                                    $oStockLogMemo[$cKey] = $did;
-                                }
+                            $applyStockScope($alStock);
+                            foreach ($alStock->select('products.name', 'product_details.distributor_id', DB::raw('count(*) as qty'))->groupBy('products.name', 'product_details.distributor_id')->get() as $s) {
+                                $cat = $getCategoryByItem($s->distributor_id, false, $s->name);
+                                $cleanName = trim($s->name);
+                                if (!isset($rawStockDetails[$cat]))
+                                    $rawStockDetails[$cat] = [];
+                                if (!isset($stockReport[$cat]))
+                                    $stockReport[$cat] = 0;
+                                $rawStockDetails[$cat][$cleanName] = ($rawStockDetails[$cat][$cleanName] ?? 0) + $s->qty;
+                                $stockReport[$cat] += $s->qty;
                             }
 
-                            $cat = $getCategoryByItem($did, false, $s->name);
-                            $cleanName = trim($s->name);
-                            $qty = (int) $s->quantity;
-                            if (!isset($rawStockDetails[$cat]))
-                                $rawStockDetails[$cat] = [];
-                            if (!isset($stockReport[$cat]))
-                                $stockReport[$cat] = 0;
-                            $rawStockDetails[$cat][$cleanName] = ($rawStockDetails[$cat][$cleanName] ?? 0) + $qty;
-                            $stockReport[$cat] += $qty;
+                            // Use a slightly more optimized approach for NHP stock to find distributors
+                            $oStock = DB::table('inventories')
+                                ->join('products', 'inventories.product_id', '=', 'products.id')
+                                ->where('inventories.quantity', '>', 0)
+                                ->when($requestedDistributorId, fn($q) => $q->where('inventories.distributor_id', $requestedDistributorId));
+                            $applyStockScope($oStock);
+
+                            $oStockItems = $oStock->select('products.name', 'inventories.quantity', 'inventories.distributor_id', 'inventories.product_id', 'inventories.placement_type', 'inventories.placement_id')->get();
+
+                            $oStockLogMemo = [];
+                            foreach ($oStockItems as $s) {
+                                $did = $s->distributor_id;
+
+                                // Fallback to logs if distributor_id is missing in inventories table - Memoized to fix N+1 latency
+                                if (!$did) {
+                                    $lType = strtolower($s->placement_type ?? '');
+                                    $lId = $s->placement_id;
+                                    $cKey = "{$s->product_id}_{$lType}_{$lId}";
+
+                                    if (array_key_exists($cKey, $oStockLogMemo)) {
+                                        $did = $oStockLogMemo[$cKey];
+                                    } else {
+                                        $lastLog = DB::table('inventory_logs')
+                                            ->where('product_id', $s->product_id)
+                                            ->where('type', 'in')
+                                            ->where(function ($q) use ($s) {
+                                                $pt = strtolower($s->placement_type ?? '');
+                                                if (str_contains($pt, 'branch'))
+                                                    $q->where('branch_id', $s->placement_id);
+                                                elseif (str_contains($pt, 'warehouse'))
+                                                    $q->where('warehouse_id', $s->placement_id);
+                                                elseif (str_contains($pt, 'online_shop'))
+                                                    $q->where('online_shop_id', $s->placement_id);
+                                            })
+                                            ->latest()
+                                            ->first();
+                                        $did = $lastLog->distributor_id ?? null;
+                                        $oStockLogMemo[$cKey] = $did;
+                                    }
+                                }
+
+                                $cat = $getCategoryByItem($did, false, $s->name);
+                                $cleanName = trim($s->name);
+                                $qty = (int) $s->quantity;
+                                if (!isset($rawStockDetails[$cat]))
+                                    $rawStockDetails[$cat] = [];
+                                if (!isset($stockReport[$cat]))
+                                    $stockReport[$cat] = 0;
+                                $rawStockDetails[$cat][$cleanName] = ($rawStockDetails[$cat][$cleanName] ?? 0) + $qty;
+                                $stockReport[$cat] += $qty;
+                            }
                         }
 
                         // 4. Final Totals
-                        $totalHpItems = $hpItemsQuery->count();
+                        $totalHpItems = $hpItems->count();
                         $totalNhpItems = $nhpItems->sum('quantity');
 
                         // Recalculate omset_bersih using activityDetails item prices for 100% accuracy
@@ -2924,8 +2927,12 @@ class AuditController extends Controller
                     'order_no' => $trx->receipt_id,
                     'customer_name' => $trx->customer_name ?? $trx->receiver_name ?? '-',
                     'customer_phone' => $trx->customer_wa ?? '-',
-                    'branch' => $trx->branch ?? $trx->inventoryUser?->branch ?? $trx->user?->branch,
-                    'online_shop' => $trx->onlineShop ?? $trx->inventoryUser?->onlineShop ?? $trx->user?->onlineShop,
+                    'branch' => ($trx->branch_id ? $branches->get($trx->branch_id) : null)
+                        ?? ($trx->inventoryUser?->branch_id ? $branches->get($trx->inventoryUser->branch_id) : null)
+                        ?? ($trx->user?->branch_id ? $branches->get($trx->user->branch_id) : null),
+                    'online_shop' => ($trx->online_shop_id ? $onlineShops->get($trx->online_shop_id) : null)
+                        ?? ($trx->inventoryUser?->online_shop_id ? $onlineShops->get($trx->inventoryUser->online_shop_id) : null)
+                        ?? ($trx->user?->online_shop_id ? $onlineShops->get($trx->user->online_shop_id) : null),
                     'outlet_name' => $outletName,
                     'cash' => $cash,
                     'transfer' => $transfer,
@@ -4788,8 +4795,12 @@ class AuditController extends Controller
                     'total_modal_system' => $defaultHargaModal,
                     'total_modal_audit' => $effectiveModalAudit,
                     'is_audited' => $isAudited,
-                    'branch' => $trx->branch ?? $trx->inventoryUser?->branch ?? $trx->user?->branch,
-                    'online_shop' => $trx->onlineShop ?? $trx->inventoryUser?->onlineShop ?? $trx->user?->onlineShop,
+                    'branch' => ($trx->branch_id ? $branches->get($trx->branch_id) : null)
+                        ?? ($trx->inventoryUser?->branch_id ? $branches->get($trx->inventoryUser->branch_id) : null)
+                        ?? ($trx->user?->branch_id ? $branches->get($trx->user->branch_id) : null),
+                    'online_shop' => ($trx->online_shop_id ? $onlineShops->get($trx->online_shop_id) : null)
+                        ?? ($trx->inventoryUser?->online_shop_id ? $onlineShops->get($trx->inventoryUser->online_shop_id) : null)
+                        ?? ($trx->user?->online_shop_id ? $onlineShops->get($trx->user->online_shop_id) : null),
                     'branch_name' => $outletName,
                     'outlet_name' => $outletName,
                     'audit_score' => $auditScore ?? $trx->audit_score,
