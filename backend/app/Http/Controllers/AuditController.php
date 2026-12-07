@@ -91,6 +91,7 @@ class AuditController extends Controller
      */
     public function sales(Request $request)
     {
+        $__perfStart = microtime(true);
         try {
             $user = $request->user();
             $branchIds = $user->getAccessibleBranchIds();
@@ -3010,6 +3011,17 @@ class AuditController extends Controller
             });
 
             $formattedBrandSales = collect($brandSalesRaw['hp'])->map(fn($i) => [...(array) $i, 'is_hp' => true])->concat(collect($brandSalesRaw['nhp'])->map(fn($i) => [...(array) $i, 'condition' => '-', 'storage' => '-', 'distributor' => '-', 'is_hp' => false]))->toArray();
+
+            \Log::info('audit.sales.perf', [
+                'start_date' => $startDate,
+                'end_date' => $endDate,
+                'lite' => $isLite,
+                'period' => $request->query('period'),
+                'page' => $request->query('page', 1),
+                'duration_ms' => round((microtime(true) - $__perfStart) * 1000, 2),
+                'peak_memory_mb' => round(memory_get_peak_usage(false) / 1048576, 2),
+                'peak_memory_real_mb' => round(memory_get_peak_usage(true) / 1048576, 2),
+            ]);
 
             return response()->json([
                 'daily_sales' => ['data' => $dailySales, 'current_page' => $paginatedSales->currentPage(), 'last_page' => $paginatedSales->lastPage(), 'per_page' => $paginatedSales->perPage(), 'total' => $paginatedSales->total()],
