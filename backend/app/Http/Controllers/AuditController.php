@@ -1544,10 +1544,10 @@ class AuditController extends Controller
                             return $category;
                         };
 
-                        // Fetch transactions with notes and sales_account for correct classification
+                        // Fetch transactions with notes and sales_account for correct classification (streamed via chunkById)
                         $rawStatsQuery = DB::table('stock_outs');
                         $applyLocalScope($rawStatsQuery);
-                        $rawStats = $rawStatsQuery->whereIn('stock_outs.category', $salesCategories)
+                        $rawStatsQuery->whereIn('stock_outs.category', $salesCategories)
                             ->select(
                                 'stock_outs.id',
                                 'payment_method_id',
@@ -1559,22 +1559,7 @@ class AuditController extends Controller
                                 'split_payments',
                                 'notes',
                                 'sales_account'
-                            )
-                            ->get();
-
-                        $exchangeMaps = self::fetchExchangeMaps($rawStats);
-                        $ttMap = $exchangeMaps['tt'];
-                        $dgMap = $exchangeMaps['dg'];
-
-                        $auditedStockOutIds = [];
-                        $rawStatIds = $rawStats->pluck('id')->filter()->unique()->values()->toArray();
-                        if (!empty($rawStatIds)) {
-                            foreach (array_chunk($rawStatIds, 1000) as $idChunk) {
-                                foreach (DB::table('audit_answers')->whereIn('stock_out_id', $idChunk)->distinct()->pluck('stock_out_id') as $aid) {
-                                    $auditedStockOutIds[$aid] = true;
-                                }
-                            }
-                        }
+                            );
 
                         $baseSalesOnly = 0;
                         $tradeSelisih = 0;
@@ -1587,97 +1572,131 @@ class AuditController extends Controller
                         $totalBelumDiaudit = 0;
                         $totalCancelGlobal = 0;
                         $totalBalancingGlobal = 0;
+                        $totalTransaksi = 0;
 
-                        foreach ($rawStats as $ps) {
-                            $notes = strtolower($ps->notes ?? '');
-                            $sa = strtolower($ps->sales_account ?? '');
-                            $cat = strtolower(str_replace(' ', '_', $ps->category ?? ''));
-                            $price = $cat === 'balancing' ? (float) ($ps->selling_price ?? 0) : (in_array($cat, ['dp', 'pelunasan_dp']) ? max(0, abs((float) ($ps->paid_amount ?? 0))) : max(0, abs((float) ($ps->selling_price ?? 0))));
-                            $cleanReceipt = strtolower(trim((string) ($ps->receipt_id ?? '')));
+                        $rawStatsQuery->chunkById(5000, function ($rawChunk) use (
+                            $paymentMethods,
+                            &$pSums,
+                            &$baseSalesOnly,
+                            &$tradeSelisih,
+                            &$deductions,
+                            &$totalTradeOutgoing,
+                            &$totalTradeIncoming,
+                            &$totalDowngradeOutgoing,
+                            &$totalDowngradeIncoming,
+                            &$totalSudahDiaudit,
+                            &$totalBelumDiaudit,
+                            &$totalCancelGlobal,
+                            &$totalBalancingGlobal,
+                            &$totalTransaksi
+                        ) {
+                            $totalTransaksi += count($rawChunk);
 
-                            $saleType = 'ignored';
-                            if ($cat === 'tukar_tambah') {
-                                $saleType = 'tukar_tambah';
-                            } elseif (in_array($cat, ['shopee', 'orderan_online', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'pos', 'sale', 'bundling', 'brand_ambassador', 'event_/_sponsorship', 'event_sponsorship', 'dp', 'pelunasan_dp'])) {
-                                $saleType = 'base_sale';
-                            } elseif (str_contains($notes, 'barang angkat') || str_contains($notes, 'angkat barang') || str_contains($notes, 'angkat_barang') || str_contains($sa, 'barang angkat') || str_contains($sa, 'angkat barang') || str_contains($sa, 'angkat_barang') || $cat === 'angkat_barang') {
-                                $saleType = 'angkat_barang';
-                            } elseif ($cat === 'downgrade' || str_contains($notes, 'downgrade') || str_contains($sa, 'downgrade')) {
-                                $saleType = 'downgrade';
-                            } elseif ($cat === 'refund' || str_contains($notes, 'refund') || str_contains($sa, 'refund')) {
-                                $saleType = 'refund';
-                            } elseif ($cat === 'balancing') {
-                                $saleType = 'balancing';
-                                $totalBalancingGlobal++;
-                            }
+                            $exchangeMaps = self::fetchExchangeMaps($rawChunk);
+                            $ttMap = $exchangeMaps['tt'];
+                            $dgMap = $exchangeMaps['dg'];
 
-                            if ($cat === 'cancel_penjualan') {
-                                $totalCancelGlobal++;
-                                continue;
-                            } elseif (isset($auditedStockOutIds[$ps->id])) {
-                                $totalSudahDiaudit++;
-                            } else {
-                                $totalBelumDiaudit++;
-                            }
-
-                            $spTotal = 0;
-                            if ($ps->split_payments) {
-                                $sData = is_string($ps->split_payments) ? json_decode($ps->split_payments, true) : $ps->split_payments;
-                                if (is_array($sData)) {
-                                    $remainingToAllocate = $price;
-                                    foreach ($sData as $sp) {
-                                        $amt = abs((float) ($sp['amount'] ?? 0));
-                                        if ($saleType === 'balancing' && $price < 0) {
-                                            $amt = -$amt;
-                                        }
-                                        $spTotal += abs($amt);
-                                        if ($saleType === 'base_sale' || $saleType === 'tukar_tambah' || $saleType === 'balancing') {
-                                            $pm = $paymentMethods->get($sp['payment_method_id'] ?? ($sp['method_id'] ?? null));
-                                            $mName = $pm?->name ?? 'Lainnya';
-                                            $allocatedAmt = min($amt, $remainingToAllocate);
-                                            $pSums[$mName] = ($pSums[$mName] ?? 0) + $allocatedAmt;
-                                            $remainingToAllocate -= $allocatedAmt;
-                                        }
+                            $auditedStockOutIds = [];
+                            $chunkIds = $rawChunk->pluck('id')->filter()->unique()->values()->toArray();
+                            if (!empty($chunkIds)) {
+                                foreach (array_chunk($chunkIds, 1000) as $idChunk) {
+                                    foreach (DB::table('audit_answers')->whereIn('stock_out_id', $idChunk)->distinct()->pluck('stock_out_id') as $aid) {
+                                        $auditedStockOutIds[$aid] = true;
                                     }
                                 }
-                            } else {
-                                if ($saleType === 'base_sale' || $saleType === 'tukar_tambah' || $saleType === 'balancing') {
-                                    $mName = $ps->payment_method_id ? ($paymentMethods->get($ps->payment_method_id)?->name ?? 'Lainnya') : 'CASH TOKO';
-                                    $pSums[$mName] = ($pSums[$mName] ?? 0) + $price;
-                                }
                             }
 
-                            // USER RULE: Omset MUST strictly follow actual received payments (spTotal) over database selling_price!
-                            // If spTotal exceeds price, it means there is kembalian (change), so we cap it to price.
-                            $effectivePrice = ($spTotal > 0 && $cat !== 'balancing') ? min($spTotal, $price) : $price;
+                            foreach ($rawChunk as $ps) {
+                                $notes = strtolower($ps->notes ?? '');
+                                $sa = strtolower($ps->sales_account ?? '');
+                                $cat = strtolower(str_replace(' ', '_', $ps->category ?? ''));
+                                $price = $cat === 'balancing' ? (float) ($ps->selling_price ?? 0) : (in_array($cat, ['dp', 'pelunasan_dp']) ? max(0, abs((float) ($ps->paid_amount ?? 0))) : max(0, abs((float) ($ps->selling_price ?? 0))));
+                                $cleanReceipt = strtolower(trim((string) ($ps->receipt_id ?? '')));
 
-                            if ($saleType === 'base_sale' || $saleType === 'balancing') {
-                                $baseSalesOnly += $effectivePrice;
-                            } elseif ($saleType === 'tukar_tambah') {
-                                $ttRec = $ttMap[$cleanReceipt] ?? null;
-                                $outPrice = floatval($ttRec->outgoing_price ?? 0);
-                                if ($outPrice <= 0) {
-                                    $outPrice = $effectivePrice;
+                                $saleType = 'ignored';
+                                if ($cat === 'tukar_tambah') {
+                                    $saleType = 'tukar_tambah';
+                                } elseif (in_array($cat, ['shopee', 'orderan_online', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'pos', 'sale', 'bundling', 'brand_ambassador', 'event_/_sponsorship', 'event_sponsorship', 'dp', 'pelunasan_dp'])) {
+                                    $saleType = 'base_sale';
+                                } elseif (str_contains($notes, 'barang angkat') || str_contains($notes, 'angkat barang') || str_contains($notes, 'angkat_barang') || str_contains($sa, 'barang angkat') || str_contains($sa, 'angkat barang') || str_contains($sa, 'angkat_barang') || $cat === 'angkat_barang') {
+                                    $saleType = 'angkat_barang';
+                                } elseif ($cat === 'downgrade' || str_contains($notes, 'downgrade') || str_contains($sa, 'downgrade')) {
+                                    $saleType = 'downgrade';
+                                } elseif ($cat === 'refund' || str_contains($notes, 'refund') || str_contains($sa, 'refund')) {
+                                    $saleType = 'refund';
+                                } elseif ($cat === 'balancing') {
+                                    $saleType = 'balancing';
+                                    $totalBalancingGlobal++;
                                 }
-                                $inPrice = floatval($ttRec->incoming_cost_price ?? 0);
 
-                                $totalTradeOutgoing += $outPrice;
-                                $totalTradeIncoming += $inPrice;
-                                $tradeSelisih += $effectivePrice;
-                            } elseif ($saleType === 'downgrade') {
-                                $dgRec = $dgMap[$cleanReceipt] ?? null;
-                                $outDg = floatval($dgRec->outgoing_price ?? 0);
-                                $inDg = floatval($dgRec->incoming_cost_price ?? 0);
-                                if ($outDg > 0 || $inDg > 0) {
-                                    $totalDowngradeOutgoing += $outDg;
-                                    $totalDowngradeIncoming += $inDg;
+                                if ($cat === 'cancel_penjualan') {
+                                    $totalCancelGlobal++;
+                                    continue;
+                                } elseif (isset($auditedStockOutIds[$ps->id])) {
+                                    $totalSudahDiaudit++;
                                 } else {
+                                    $totalBelumDiaudit++;
+                                }
+
+                                $spTotal = 0;
+                                if ($ps->split_payments) {
+                                    $sData = is_string($ps->split_payments) ? json_decode($ps->split_payments, true) : $ps->split_payments;
+                                    if (is_array($sData)) {
+                                        $remainingToAllocate = $price;
+                                        foreach ($sData as $sp) {
+                                            $amt = abs((float) ($sp['amount'] ?? 0));
+                                            if ($saleType === 'balancing' && $price < 0) {
+                                                $amt = -$amt;
+                                            }
+                                            $spTotal += abs($amt);
+                                            if ($saleType === 'base_sale' || $saleType === 'tukar_tambah' || $saleType === 'balancing') {
+                                                $pm = $paymentMethods->get($sp['payment_method_id'] ?? ($sp['method_id'] ?? null));
+                                                $mName = $pm?->name ?? 'Lainnya';
+                                                $allocatedAmt = min($amt, $remainingToAllocate);
+                                                $pSums[$mName] = ($pSums[$mName] ?? 0) + $allocatedAmt;
+                                                $remainingToAllocate -= $allocatedAmt;
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    if ($saleType === 'base_sale' || $saleType === 'tukar_tambah' || $saleType === 'balancing') {
+                                        $mName = $ps->payment_method_id ? ($paymentMethods->get($ps->payment_method_id)?->name ?? 'Lainnya') : 'CASH TOKO';
+                                        $pSums[$mName] = ($pSums[$mName] ?? 0) + $price;
+                                    }
+                                }
+
+                                // USER RULE: Omset MUST strictly follow actual received payments (spTotal) over database selling_price!
+                                // If spTotal exceeds price, it means there is kembalian (change), so we cap it to price.
+                                $effectivePrice = ($spTotal > 0 && $cat !== 'balancing') ? min($spTotal, $price) : $price;
+
+                                if ($saleType === 'base_sale' || $saleType === 'balancing') {
+                                    $baseSalesOnly += $effectivePrice;
+                                } elseif ($saleType === 'tukar_tambah') {
+                                    $ttRec = $ttMap[$cleanReceipt] ?? null;
+                                    $outPrice = floatval($ttRec->outgoing_price ?? 0);
+                                    if ($outPrice <= 0) {
+                                        $outPrice = $effectivePrice;
+                                    }
+                                    $inPrice = floatval($ttRec->incoming_cost_price ?? 0);
+
+                                    $totalTradeOutgoing += $outPrice;
+                                    $totalTradeIncoming += $inPrice;
+                                    $tradeSelisih += $effectivePrice;
+                                } elseif ($saleType === 'downgrade') {
+                                    $dgRec = $dgMap[$cleanReceipt] ?? null;
+                                    $outDg = floatval($dgRec->outgoing_price ?? 0);
+                                    $inDg = floatval($dgRec->incoming_cost_price ?? 0);
+                                    if ($outDg > 0 || $inDg > 0) {
+                                        $totalDowngradeOutgoing += $outDg;
+                                        $totalDowngradeIncoming += $inDg;
+                                    } else {
+                                        $deductions += $effectivePrice;
+                                    }
+                                } elseif ($saleType === 'refund' || $saleType === 'angkat_barang') {
                                     $deductions += $effectivePrice;
                                 }
-                            } elseif ($saleType === 'refund' || $saleType === 'angkat_barang') {
-                                $deductions += $effectivePrice;
                             }
-                        }
+                        }, 'stock_outs.id', 'id');
 
                         $paymentTotal = $baseSalesOnly + $totalTradeOutgoing + $totalDowngradeOutgoing;
                         $omsetBersih = $paymentTotal - $totalTradeIncoming - $totalDowngradeIncoming - $deductions;
@@ -1800,39 +1819,41 @@ class AuditController extends Controller
                             ->whereIn('category', ['shopee', 'orderan_online', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'sale', 'pos', 'bundling', 'dp', 'pelunasan_dp'])
                             ->whereBetween('reporting_date', [$startDate, $endDate])
                             ->whereNull('deleted_at')
-                            ->select('receipt_id', 'selling_price', 'paid_amount', 'category', 'split_payments');
+                            ->select('stock_outs.id', 'receipt_id', 'selling_price', 'paid_amount', 'category', 'split_payments');
                         $applyLocalScope($trxQuery);
 
-                        foreach ($trxQuery->get() as $trx) {
-                            if (!in_array(strtolower($trx->category), ['refund', 'angkat_barang', 'cancel_penjualan', 'tukar_unit', 'tukar_tambah'])) {
-                                $sumItems = $itemSumsByReceipt[$trx->receipt_id] ?? 0;
+                        $trxQuery->chunkById(5000, function ($trxChunk) use ($itemSumsByReceipt, &$mapRp, &$receiptHpDiscounts) {
+                            foreach ($trxChunk as $trx) {
+                                if (!in_array(strtolower($trx->category), ['refund', 'angkat_barang', 'cancel_penjualan', 'tukar_unit', 'tukar_tambah'])) {
+                                    $sumItems = $itemSumsByReceipt[$trx->receipt_id] ?? 0;
 
-                                $price = (strtolower($trx->category) === 'pelunasan_dp' || strtolower($trx->category) === 'dp')
-                                    ? max(0, abs((float) ($trx->paid_amount ?? 0)))
-                                    : max(0, abs((float) ($trx->selling_price ?? 0)));
+                                    $price = (strtolower($trx->category) === 'pelunasan_dp' || strtolower($trx->category) === 'dp')
+                                        ? max(0, abs((float) ($trx->paid_amount ?? 0)))
+                                        : max(0, abs((float) ($trx->selling_price ?? 0)));
 
-                                $spTotal = 0;
-                                if ($trx->split_payments) {
-                                    $sData = is_string($trx->split_payments) ? json_decode($trx->split_payments, true) : $trx->split_payments;
-                                    if (is_array($sData)) {
-                                        foreach ($sData as $sp) {
-                                            $spTotal += abs((float) ($sp['amount'] ?? 0));
+                                    $spTotal = 0;
+                                    if ($trx->split_payments) {
+                                        $sData = is_string($trx->split_payments) ? json_decode($trx->split_payments, true) : $trx->split_payments;
+                                        if (is_array($sData)) {
+                                            foreach ($sData as $sp) {
+                                                $spTotal += abs((float) ($sp['amount'] ?? 0));
+                                            }
                                         }
                                     }
-                                }
-                                $targetOmset = ($spTotal > 0) ? min($spTotal, $price) : $price;
+                                    $targetOmset = ($spTotal > 0) ? min($spTotal, $price) : $price;
 
-                                // If this is a DP transaction with no items attached, add its omset directly to HP Sales
-                                if ($sumItems == 0 && in_array(strtolower($trx->category), ['dp', 'pelunasan_dp'])) {
-                                    $mapRp['hp'] = ($mapRp['hp'] ?? 0) + $targetOmset;
-                                }
+                                    // If this is a DP transaction with no items attached, add its omset directly to HP Sales
+                                    if ($sumItems == 0 && in_array(strtolower($trx->category), ['dp', 'pelunasan_dp'])) {
+                                        $mapRp['hp'] = ($mapRp['hp'] ?? 0) + $targetOmset;
+                                    }
 
-                                if ($sumItems > 0 && $targetOmset > 0 && abs($sumItems - $targetOmset) > 0.01) {
-                                    $discrepancy = $sumItems - $targetOmset;
-                                    $receiptHpDiscounts[$trx->receipt_id] = $discrepancy;
+                                    if ($sumItems > 0 && $targetOmset > 0 && abs($sumItems - $targetOmset) > 0.01) {
+                                        $discrepancy = $sumItems - $targetOmset;
+                                        $receiptHpDiscounts[$trx->receipt_id] = $discrepancy;
+                                    }
                                 }
                             }
-                        }
+                        }, 'stock_outs.id', 'id');
 
                         $hpItems = $hpItemsQuery->select('products.name', 'products.brand', 'product_details.distributor_id', 'product_details.storage', 'product_details.cost_price', 'stock_out_items.selling_price as item_price', 'stock_out_items.item_discount', 'stock_outs.category', 'product_details.imei', 'stock_outs.selling_price as total_diff', 'stock_outs.notes', 'stock_outs.sales_account', 'stock_outs.paid_amount', 'stock_outs.selling_price as trx_selling_price', 'stock_outs.receipt_id', 'stock_outs.total_discount')->get();
                         foreach ($hpItems as $hp) {
@@ -2195,7 +2216,7 @@ class AuditController extends Controller
                                 'sudah_diaudit' => $totalSudahDiaudit,
                                 'belum_diaudit' => $totalBelumDiaudit,
                                 'total_cancel' => $totalCancelGlobal,
-                                'total_transaksi' => count($rawStats)
+                                'total_transaksi' => $totalTransaksi
                             ],
                             'payments' => $pSums,
                             'payment_total' => $paymentTotal,
