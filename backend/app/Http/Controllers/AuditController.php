@@ -1983,7 +1983,6 @@ class AuditController extends Controller
                                 'stock_out_non_hp_items.item_discount',
                                 'products.name as product_name',
                                 'products.brand as product_brand',
-                                'products.distributor_id as product_distributor_id',
                                 'stock_outs.category as trx_category',
                                 'stock_outs.notes as trx_notes',
                                 'stock_outs.sales_account as trx_sales_account',
@@ -2019,11 +2018,6 @@ class AuditController extends Controller
                                 }
 
                                 $did = $item->distributor_id;
-
-                                // Fallback 1: Product's default distributor
-                                if (!$did && $item->product_distributor_id) {
-                                    $did = $item->product_distributor_id;
-                                }
 
                                 // Fallback for transactions (inventory logs) - Memoized to avoid sequential N+1 lookup performance issues
                                 if (!$did) {
