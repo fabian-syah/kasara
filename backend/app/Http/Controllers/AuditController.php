@@ -1808,11 +1808,11 @@ class AuditController extends Controller
                         $applyLocalScope($allNhpSums);
 
                         $itemSumsByReceipt = [];
-                        foreach ($allHpSums->get() as $r) {
+                        foreach ($allHpSums->cursor() as $r) {
                             $hpSumsByReceipt[$r->receipt_id] = (float) $r->total;
                             $itemSumsByReceipt[$r->receipt_id] = (float) $r->total;
                         }
-                        foreach ($allNhpSums->get() as $r) {
+                        foreach ($allNhpSums->cursor() as $r) {
                             $itemSumsByReceipt[$r->receipt_id] = ($itemSumsByReceipt[$r->receipt_id] ?? 0) + (float) $r->total;
                         }
                         $trxQuery = DB::table('stock_outs')
@@ -1855,8 +1855,9 @@ class AuditController extends Controller
                             }
                         }, 'stock_outs.id', 'id');
 
-                        $hpItems = $hpItemsQuery->select('products.name', 'products.brand', 'product_details.distributor_id', 'product_details.storage', 'product_details.cost_price', 'stock_out_items.selling_price as item_price', 'stock_out_items.item_discount', 'stock_outs.category', 'product_details.imei', 'stock_outs.selling_price as total_diff', 'stock_outs.notes', 'stock_outs.sales_account', 'stock_outs.paid_amount', 'stock_outs.selling_price as trx_selling_price', 'stock_outs.receipt_id', 'stock_outs.total_discount')->get();
-                        foreach ($hpItems as $hp) {
+                        $totalHpItems = 0;
+                        foreach ($hpItemsQuery->select('products.name', 'products.brand', 'product_details.distributor_id', 'product_details.storage', 'product_details.cost_price', 'stock_out_items.selling_price as item_price', 'stock_out_items.item_discount', 'stock_outs.category', 'product_details.imei', 'stock_outs.selling_price as total_diff', 'stock_outs.notes', 'stock_outs.sales_account', 'stock_outs.paid_amount', 'stock_outs.selling_price as trx_selling_price', 'stock_outs.receipt_id', 'stock_outs.total_discount')->cursor() as $hp) {
+                            $totalHpItems++;
                             $catLower = $resolveActualCategory($hp->category, $hp->notes, $hp->sales_account);
                             if (in_array($catLower, ['refund', 'retur', 'angkat_barang', 'tukar_unit', 'tukar_tambah', 'downgrade'])) {
                                 $key = $catLower === 'downgrade' ? 'out_dg' : $catLower;
@@ -1921,7 +1922,7 @@ class AuditController extends Controller
                                 'tukar_tambahs.incoming_imei',
                                 'tukar_tambahs.incoming_storage',
                                 'tukar_tambahs.incoming_items'
-                            )->get() as $itt
+                            )->cursor() as $itt
                         ) {
                             $hasMulti = false;
                             if (!empty($itt->incoming_items)) {
@@ -1973,7 +1974,7 @@ class AuditController extends Controller
                                 'downgrades.incoming_imei',
                                 'downgrades.incoming_storage',
                                 'stock_outs.selling_price'
-                            )->get() as $idg
+                            )->cursor() as $idg
                         ) {
                             $activityDetails['downgrade'][] = [
                                 'name' => 'IN: ' . ($idg->incoming_name ?? 'Unit Downgrade'),
@@ -2194,7 +2195,6 @@ class AuditController extends Controller
                         }
 
                         // 4. Final Totals
-                        $totalHpItems = $hpItems->count();
 
                         // Recalculate omset_bersih using activityDetails item prices for 100% accuracy
                         $activityDeductions = 0;
