@@ -1969,114 +1969,137 @@ class AuditController extends Controller
                             ];
                         }
 
-                        // 2. Non-IMEI transactions
-                        $nhpItems = \App\Models\StockOutNonHpItem::with(['product', 'stockOut'])
-                            ->whereHas('stockOut', function ($q) use ($startDate, $endDate, $salesCategories, $applyLocalScope) {
-                            $q->whereIn('category', $salesCategories)
-                                ->whereBetween('reporting_date', [$startDate, $endDate]);
-                            $applyLocalScope($q);
-                        })
-                            ->get();
+                        // 2. Non-IMEI transactions (streamed via DB::table + chunkById to avoid Eloquent/JSON memory bloat)
+                        $nhpQuery = DB::table('stock_out_non_hp_items')
+                            ->join('stock_outs', 'stock_out_non_hp_items.stock_out_id', '=', 'stock_outs.id')
+                            ->leftJoin('products', 'stock_out_non_hp_items.product_id', '=', 'products.id')
+                            ->whereIn('stock_outs.category', $salesCategories)
+                            ->select(
+                                'stock_out_non_hp_items.id as nhp_id',
+                                'stock_out_non_hp_items.product_id',
+                                'stock_out_non_hp_items.distributor_id',
+                                'stock_out_non_hp_items.quantity',
+                                'stock_out_non_hp_items.selling_price',
+                                'stock_out_non_hp_items.item_discount',
+                                'products.name as product_name',
+                                'products.brand as product_brand',
+                                'products.distributor_id as product_distributor_id',
+                                'stock_outs.category as trx_category',
+                                'stock_outs.notes as trx_notes',
+                                'stock_outs.sales_account as trx_sales_account',
+                                'stock_outs.branch_id as trx_branch_id',
+                                'stock_outs.warehouse_id as trx_warehouse_id',
+                                'stock_outs.online_shop_id as trx_online_shop_id'
+                            );
+                        $applyLocalScope($nhpQuery);
 
+                        $totalNhpItems = 0;
                         $nhpLogMemo = [];
-                        foreach ($nhpItems as $item) {
-                            $trx = $item->stockOut;
-                            if (!$trx)
-                                continue;
+                        $nhpQuery->chunkById(2000, function ($itemsChunk) use (
+                            $resolveActualCategory,
+                            $getCategoryByItem,
+                            &$totalNhpItems,
+                            &$activityDetails,
+                            &$nhpLogMemo,
+                            &$map,
+                            &$mapRp,
+                            &$productTradeSelisih,
+                            &$soldDetails
+                        ) {
+                            foreach ($itemsChunk as $item) {
+                                $catLower = $resolveActualCategory($item->trx_category, $item->trx_notes, $item->trx_sales_account);
 
-                            $catLower = $resolveActualCategory($trx->category, $trx->notes, $trx->sales_account);
-
-                            if (in_array($catLower, ['refund', 'retur', 'angkat_barang', 'tukar_unit', 'tukar_tambah', 'downgrade'])) {
-                                $key = $catLower === 'downgrade' ? 'out_dg' : $catLower;
-                                $activityDetails[$key][] = [
-                                    'name' => ($item->product?->name ?? 'Unknown') . " (Qty: {$item->quantity})",
-                                    'imei' => null,
-                                    'price' => (float) $item->selling_price
-                                ];
-                            }
-
-                            $did = $item->distributor_id;
-
-                            // Fallback 1: Product's default distributor
-                            if (!$did && $item->product) {
-                                $did = $item->product->distributor_id;
-                            }
-
-                            // Fallback for transactions (inventory logs) - Memoized to avoid sequential N+1 lookup performance issues
-                            if (!$did) {
-                                $lType = $trx->branch_id ? 'b' : ($trx->warehouse_id ? 'w' : ($trx->online_shop_id ? 'o' : 'n'));
-                                $lId = $trx->branch_id ?: ($trx->warehouse_id ?: ($trx->online_shop_id ?: 0));
-                                $cKey = "{$item->product_id}_{$lType}_{$lId}";
-
-                                if (array_key_exists($cKey, $nhpLogMemo)) {
-                                    $did = $nhpLogMemo[$cKey];
-                                } else {
-                                    $lastLog = DB::table('inventory_logs')
-                                        ->where('product_id', $item->product_id)
-                                        ->where('type', 'in')
-                                        ->where(function ($q) use ($trx) {
-                                            if ($trx->branch_id)
-                                                $q->where('branch_id', $trx->branch_id);
-                                            elseif ($trx->warehouse_id)
-                                                $q->where('warehouse_id', $trx->warehouse_id);
-                                            elseif ($trx->online_shop_id)
-                                                $q->where('online_shop_id', $trx->online_shop_id);
-                                        })
-                                        ->latest()
-                                        ->first();
-                                    $did = $lastLog->distributor_id ?? null;
-                                    $nhpLogMemo[$cKey] = $did;
-                                }
-                            }
-
-                            $qty = (int) $item->quantity;
-                            $cat = $getCategoryByItem($did, false, $item->product?->name ?? '');
-
-                            // Breakdown for non-IMEI HP if any
-                            $isStandardSale = !in_array($catLower, ['refund', 'angkat_barang', 'cancel_penjualan', 'downgrade', 'tukar_unit']);
-
-                            if ($isStandardSale || $catLower === 'tukar_tambah') {
-                                if ($cat === 'apple_lux') {
-                                    $map['apple_lux'] += $qty;
-                                } elseif ($cat === 'hp') {
-                                    $brand = strtolower($item->product?->brand ?? '');
-                                    if ($brand === 'apple' || str_contains($brand, 'iphone'))
-                                        $map['iphone'] += $qty;
-                                    else
-                                        $map['android'] += $qty;
-
-                                    if (!isset($map['hp']))
-                                        $map['hp'] = 0;
-                                    $map['hp'] += $qty;
-                                } else {
-                                    if (!isset($map[$cat]))
-                                        $map[$cat] = 0;
-                                    $map[$cat] += $qty;
-                                }
-                            }
-
-                            if ($isStandardSale || $catLower === 'tukar_tambah') {
-                                if (!isset($mapRp[$cat]))
-                                    $mapRp[$cat] = 0;
-
-                                // For Tukar Tambah, use absolute price difference
-                                $pricePerItem = ($catLower === 'tukar_tambah')
-                                    ? abs((float) $item->selling_price)
-                                    : (float) ($item->selling_price ?? 0) - (float) ($item->item_discount ?? 0);
-
-                                $totalItemPrice = $pricePerItem * $qty;
-
-                                // Removed non-HP proportional discount logic to keep their prices fully intact
-    
-                                if ($catLower === 'tukar_tambah') {
-                                    $productTradeSelisih += abs((float) $item->selling_price) * $qty;
+                                if (in_array($catLower, ['refund', 'retur', 'angkat_barang', 'tukar_unit', 'tukar_tambah', 'downgrade'])) {
+                                    $key = $catLower === 'downgrade' ? 'out_dg' : $catLower;
+                                    $activityDetails[$key][] = [
+                                        'name' => ($item->product_name ?? 'Unknown') . " (Qty: {$item->quantity})",
+                                        'imei' => null,
+                                        'price' => (float) $item->selling_price
+                                    ];
                                 }
 
-                                $mapRp[$cat] += $totalItemPrice;
+                                $did = $item->distributor_id;
 
-                                $soldDetails[$cat][$item->product?->name ?? 'Unknown non-hp'] = ($soldDetails[$cat][$item->product?->name ?? 'Unknown non-hp'] ?? 0) + $qty;
+                                // Fallback 1: Product's default distributor
+                                if (!$did && $item->product_distributor_id) {
+                                    $did = $item->product_distributor_id;
+                                }
+
+                                // Fallback for transactions (inventory logs) - Memoized to avoid sequential N+1 lookup performance issues
+                                if (!$did) {
+                                    $lType = $item->trx_branch_id ? 'b' : ($item->trx_warehouse_id ? 'w' : ($item->trx_online_shop_id ? 'o' : 'n'));
+                                    $lId = $item->trx_branch_id ?: ($item->trx_warehouse_id ?: ($item->trx_online_shop_id ?: 0));
+                                    $cKey = "{$item->product_id}_{$lType}_{$lId}";
+
+                                    if (array_key_exists($cKey, $nhpLogMemo)) {
+                                        $did = $nhpLogMemo[$cKey];
+                                    } else {
+                                        $lastLog = DB::table('inventory_logs')
+                                            ->where('product_id', $item->product_id)
+                                            ->where('type', 'in')
+                                            ->where(function ($q) use ($item) {
+                                                if ($item->trx_branch_id)
+                                                    $q->where('branch_id', $item->trx_branch_id);
+                                                elseif ($item->trx_warehouse_id)
+                                                    $q->where('warehouse_id', $item->trx_warehouse_id);
+                                                elseif ($item->trx_online_shop_id)
+                                                    $q->where('online_shop_id', $item->trx_online_shop_id);
+                                            })
+                                            ->latest()
+                                            ->first();
+                                        $did = $lastLog->distributor_id ?? null;
+                                        $nhpLogMemo[$cKey] = $did;
+                                    }
+                                }
+
+                                $qty = (int) $item->quantity;
+                                $totalNhpItems += $qty;
+                                $cat = $getCategoryByItem($did, false, $item->product_name ?? '');
+
+                                // Breakdown for non-IMEI HP if any
+                                $isStandardSale = !in_array($catLower, ['refund', 'angkat_barang', 'cancel_penjualan', 'downgrade', 'tukar_unit']);
+
+                                if ($isStandardSale || $catLower === 'tukar_tambah') {
+                                    if ($cat === 'apple_lux') {
+                                        $map['apple_lux'] += $qty;
+                                    } elseif ($cat === 'hp') {
+                                        $brand = strtolower($item->product_brand ?? '');
+                                        if ($brand === 'apple' || str_contains($brand, 'iphone'))
+                                            $map['iphone'] += $qty;
+                                        else
+                                            $map['android'] += $qty;
+
+                                        if (!isset($map['hp']))
+                                            $map['hp'] = 0;
+                                        $map['hp'] += $qty;
+                                    } else {
+                                        if (!isset($map[$cat]))
+                                            $map[$cat] = 0;
+                                        $map[$cat] += $qty;
+                                    }
+                                }
+
+                                if ($isStandardSale || $catLower === 'tukar_tambah') {
+                                    if (!isset($mapRp[$cat]))
+                                        $mapRp[$cat] = 0;
+
+                                    // For Tukar Tambah, use absolute price difference
+                                    $pricePerItem = ($catLower === 'tukar_tambah')
+                                        ? abs((float) $item->selling_price)
+                                        : (float) ($item->selling_price ?? 0) - (float) ($item->item_discount ?? 0);
+
+                                    $totalItemPrice = $pricePerItem * $qty;
+
+                                    if ($catLower === 'tukar_tambah') {
+                                        $productTradeSelisih += abs((float) $item->selling_price) * $qty;
+                                    }
+
+                                    $mapRp[$cat] += $totalItemPrice;
+
+                                    $soldDetails[$cat][$item->product_name ?? 'Unknown non-hp'] = ($soldDetails[$cat][$item->product_name ?? 'Unknown non-hp'] ?? 0) + $qty;
+                                }
                             }
-                        }
+                        }, 'stock_out_non_hp_items.id', 'nhp_id');
 
 
 
@@ -2157,7 +2180,6 @@ class AuditController extends Controller
 
                         // 4. Final Totals
                         $totalHpItems = $hpItems->count();
-                        $totalNhpItems = $nhpItems->sum('quantity');
 
                         // Recalculate omset_bersih using activityDetails item prices for 100% accuracy
                         $activityDeductions = 0;
