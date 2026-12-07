@@ -36,7 +36,7 @@ const activeTrackProofIndex = ref(0);
 const printableCategories = [
     'penjualan', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'bundling',
     'tukar_unit', 'tukar_tambah', 'downgrade', 'retur', 'keluar',
-    'pindah_cabang', 'kesalahan_input', 'brand_ambassador',
+    'kesalahan_input', 'brand_ambassador',
     'event_sponsorship', 'giveaway_customer', 'inventaris', 'hilang',
     'dp', 'pelunasan_dp', 'balancing', 'refund', 'angkat_barang'
 ];
@@ -102,6 +102,9 @@ const canPrintReceipt = (result) => {
         return (result.order_no || result.id) && printableCategories.includes(result.category);
     }
     if (result.type === 'stock_in') {
+        if (result.source_type === 'pindah_cabang' || result.receipt_data?.category === 'pindah_cabang') {
+            return false;
+        }
         return !!(result.source_receipt_id || result.receipt_data);
     }
     return false;

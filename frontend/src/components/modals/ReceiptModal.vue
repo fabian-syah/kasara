@@ -1207,6 +1207,11 @@ const receiptTitle = computed(() => {
         'shopee': 'Nota Shopee',
         'orderan_online': 'Nota Order Online',
         'balancing': 'Nota Balancing',
+        'dp': 'Nota DP',
+        'pelunasan_dp': 'Nota Pelunasan DP',
+        'refund_dp': 'Nota Refund DP',
+        'pindah_cabang': 'Nota Pindah Cabang',
+        'retur': 'Nota Retur',
     };
     return mapping[cat] || 'Nota Penjualan';
 });
