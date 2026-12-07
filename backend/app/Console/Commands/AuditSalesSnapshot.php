@@ -44,12 +44,22 @@ class AuditSalesSnapshot extends Command
         $durationMs = round((microtime(true) - $t0) * 1000, 2);
 
         if ($response->getStatusCode() !== 200) {
-            $this->error('Endpoint returned HTTP ' . $response->getStatusCode() . ': ' . $response->getContent());
+            fwrite(STDERR, 'Endpoint returned HTTP ' . $response->getStatusCode() . ': ' . $response->getContent() . PHP_EOL);
             return self::FAILURE;
         }
 
         $data = json_decode($response->getContent(), true);
-        $summary = $data['report_summary'] ?? [];
+        if (!is_array($data) || !isset($data['report_summary']) || !is_array($data['report_summary'])) {
+            fwrite(STDERR, 'Invalid response payload: missing report_summary.' . PHP_EOL);
+            return self::FAILURE;
+        }
+
+        $summary = $data['report_summary'];
+        if (!empty($summary['debug']['error']) || !array_key_exists('omset_bersih', $summary) || !array_key_exists('audit_stats', $summary)) {
+            $errMsg = $summary['debug']['error'] ?? 'report_summary incomplete (missing omset_bersih/audit_stats)';
+            fwrite(STDERR, 'report_summary error: ' . $errMsg . PHP_EOL);
+            return self::FAILURE;
+        }
         $activities = $summary['activities'] ?? [];
         unset($activities['details']);
 
