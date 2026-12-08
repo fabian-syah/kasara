@@ -36,6 +36,7 @@ class AuditSalesSnapshot extends Command
             'end_date' => $end,
             'page' => 1,
             'lite' => 1,
+            '__profile' => 1,
         ]);
         $request->setUserResolver(fn () => $user);
 
@@ -63,6 +64,11 @@ class AuditSalesSnapshot extends Command
         $activities = $summary['activities'] ?? [];
         unset($activities['details']);
 
+        $profile = $summary['debug']['profile'] ?? [];
+        if (is_array($profile)) {
+            uasort($profile, fn ($a, $b) => ($b['duration_ms'] ?? 0) <=> ($a['duration_ms'] ?? 0));
+        }
+
         $output = [
             'start_date' => $start,
             'end_date' => $end,
@@ -70,6 +76,7 @@ class AuditSalesSnapshot extends Command
             'duration_ms' => $durationMs,
             'peak_memory_mb' => round(memory_get_peak_usage(false) / 1048576, 2),
             'peak_memory_real_mb' => round(memory_get_peak_usage(true) / 1048576, 2),
+            'profile' => $profile,
             'payment_total' => $summary['payment_total'] ?? null,
             'omset_bersih' => $summary['omset_bersih'] ?? null,
             'audit_stats' => $summary['audit_stats'] ?? null,

@@ -366,6 +366,7 @@ class AuditController extends Controller
             // Normalize categories before parallel execution
             $normalizedSalesCategories = array_unique(array_map(function ($c) {
                 return strtolower(str_replace(' ', '_', $c)); }, $salesCategories));
+            $enableProfile = $request->boolean('__profile');
 
             // Use Octane to run independent queries in parallel
             [$paginatedSales, $brandSalesRaw, $csSalesRaw, $dailyHistoryRaw, $typeStatsRaw, $conditionStatsRaw, $distributorStatsRaw, $soldProducts, $soldDistributors, $reportSummary] = Octane::concurrently([
@@ -1358,8 +1359,54 @@ class AuditController extends Controller
                 },
 
                 // 10. Unified Report Summary
-                function () use ($isLite, $salesCategories, $startDate, $endDate, $stockStartDate, $stockEndDate, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $requestedLocationType, $paymentMethods, $distributors, $productTypes, $isUnrestricted, $isAnalist, $isSuperAdmin, $currentRoles, $isInventoryRole, $userId, $userName) {
+                function () use ($isLite, $enableProfile, $salesCategories, $startDate, $endDate, $stockStartDate, $stockEndDate, $branchIds, $onlineShopIds, $warehouseIds, $distributorIds, $requestedBranchId, $requestedOnlineShopId, $requestedWarehouseId, $requestedDistributorId, $requestedLocationType, $paymentMethods, $distributors, $productTypes, $isUnrestricted, $isAnalist, $isSuperAdmin, $currentRoles, $isInventoryRole, $userId, $userName) {
                     try {
+                        $__profActive = $enableProfile;
+                        $__profBlock = null;
+                        $__profStats = [];
+                        $__profStart = 0.0;
+                        $__profBegin = function (string $name) use ($__profActive, &$__profBlock, &$__profStats, &$__profStart) {
+                            if (!$__profActive) return;
+                            $__profBlock = $name;
+                            $__profStats[$name] = ['duration_ms' => 0.0, 'sql_count' => 0, 'sql_ms' => 0.0, 'php_ms' => 0.0];
+                            if ($name === 'nhpQuery+inventory_logs') {
+                                $__profStats[$name]['chunk_sql_count'] = 0;
+                                $__profStats[$name]['chunk_sql_ms'] = 0.0;
+                                $__profStats[$name]['inventory_logs_sql_count'] = 0;
+                                $__profStats[$name]['inventory_logs_sql_ms'] = 0.0;
+                            }
+                            $__profStart = microtime(true);
+                        };
+                        $__profEnd = function () use ($__profActive, &$__profBlock, &$__profStats, &$__profStart) {
+                            if (!$__profActive || $__profBlock === null) return;
+                            $dur = round((microtime(true) - $__profStart) * 1000, 2);
+                            $sqlMs = round($__profStats[$__profBlock]['sql_ms'], 2);
+                            $__profStats[$__profBlock]['duration_ms'] = $dur;
+                            $__profStats[$__profBlock]['sql_ms'] = $sqlMs;
+                            $__profStats[$__profBlock]['php_ms'] = round(max(0.0, $dur - $sqlMs), 2);
+                            if ($__profBlock === 'nhpQuery+inventory_logs') {
+                                $__profStats[$__profBlock]['chunk_sql_ms'] = round($__profStats[$__profBlock]['chunk_sql_ms'], 2);
+                                $__profStats[$__profBlock]['inventory_logs_sql_ms'] = round($__profStats[$__profBlock]['inventory_logs_sql_ms'], 2);
+                            }
+                            $__profBlock = null;
+                        };
+                        if ($__profActive) {
+                            DB::listen(function ($query) use (&$__profBlock, &$__profStats) {
+                                if ($__profBlock === null || !isset($__profStats[$__profBlock])) return;
+                                $t = (float) ($query->time ?? 0);
+                                $__profStats[$__profBlock]['sql_count']++;
+                                $__profStats[$__profBlock]['sql_ms'] += $t;
+                                if ($__profBlock === 'nhpQuery+inventory_logs') {
+                                    if (str_contains($query->sql, 'inventory_logs')) {
+                                        $__profStats[$__profBlock]['inventory_logs_sql_count']++;
+                                        $__profStats[$__profBlock]['inventory_logs_sql_ms'] += $t;
+                                    } else {
+                                        $__profStats[$__profBlock]['chunk_sql_count']++;
+                                        $__profStats[$__profBlock]['chunk_sql_ms'] += $t;
+                                    }
+                                }
+                            });
+                        }
                         $allowedGlobalRoles = ['super_admin', 'analist', 'analis', 'owner', 'Owner', 'pimpinan', 'management', 'developer', 'pimpinan_pusat', 'audit'];
                         $isGlobalUnrestricted = !empty(array_intersect($allowedGlobalRoles, $currentRoles));
 
@@ -1545,6 +1592,7 @@ class AuditController extends Controller
                         };
 
                         // Fetch transactions with notes and sales_account for correct classification (streamed via chunkById)
+                        $__profBegin('rawStats');
                         $rawStatsQuery = DB::table('stock_outs');
                         $applyLocalScope($rawStatsQuery);
                         $rawStatsQuery->whereIn('stock_outs.category', $salesCategories)
@@ -1700,6 +1748,7 @@ class AuditController extends Controller
 
                         $paymentTotal = $baseSalesOnly + $totalTradeOutgoing + $totalDowngradeOutgoing;
                         $omsetBersih = $paymentTotal - $totalTradeIncoming - $totalDowngradeIncoming - $deductions;
+                        $__profEnd();
 
                         $map = ['apple_lux' => 0, 'hp' => 0, 'iphone' => 0, 'android' => 0, 'apply' => 0, 'arcis' => 0, 'debs' => 0, 'dokter_pstore' => 0, 'jaringan' => 0, 'sim_card' => 0, 'laptop' => 0, 'tv' => 0, 'accessories' => 0, 'inventaris_toko' => 0, 'pspatu' => 0, 'psshion' => 0, 'icloud' => 0, 'others' => 0];
                         $mapRp = ['apple_lux' => 0, 'hp' => 0, 'accessories' => 0, 'apply' => 0, 'arcis' => 0, 'debs' => 0, 'dokter_pstore' => 0, 'jaringan' => 0, 'sim_card' => 0, 'laptop' => 0, 'tv' => 0, 'inventaris_toko' => 0, 'pspatu' => 0, 'psshion' => 0, 'icloud' => 0, 'others' => 0];
@@ -1789,6 +1838,7 @@ class AuditController extends Controller
                         // Deduct discrepancy strictly from HP items
                         $receiptHpDiscounts = [];
 
+                        $__profBegin('allHpSums+allNhpSums+trxQuery');
                         $allHpSums = DB::table('stock_out_items')
                             ->join('stock_outs', 'stock_out_items.stock_out_id', '=', 'stock_outs.id')
                             ->whereIn('stock_outs.category', ['shopee', 'orderan_online', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'sale', 'pos', 'bundling', 'dp', 'pelunasan_dp'])
@@ -1854,7 +1904,9 @@ class AuditController extends Controller
                                 }
                             }
                         }, 'stock_outs.id', 'id');
+                        $__profEnd();
 
+                        $__profBegin('hpItems');
                         $totalHpItems = 0;
                         foreach ($hpItemsQuery->select('products.name', 'products.brand', 'product_details.distributor_id', 'product_details.storage', 'product_details.cost_price', 'stock_out_items.selling_price as item_price', 'stock_out_items.item_discount', 'stock_outs.category', 'product_details.imei', 'stock_outs.selling_price as total_diff', 'stock_outs.notes', 'stock_outs.sales_account', 'stock_outs.paid_amount', 'stock_outs.selling_price as trx_selling_price', 'stock_outs.receipt_id', 'stock_outs.total_discount')->cursor() as $hp) {
                             $totalHpItems++;
@@ -1905,6 +1957,8 @@ class AuditController extends Controller
                         }
 
                         // 1b. Fetch ALL Incoming Trade-In Units (In TT) explicitly for report activity breakdown
+                        $__profEnd();
+                        $__profBegin('ttIncoming+dgIncoming');
                         $ttIncomingQuery = DB::table('tukar_tambahs')
                             ->join('stock_outs', function ($join) {
                                 $join->on(DB::raw('LOWER(TRIM(tukar_tambahs.receipt_id))'), '=', DB::raw('LOWER(TRIM(stock_outs.receipt_id))'));
@@ -1992,6 +2046,8 @@ class AuditController extends Controller
                         }
 
                         // 2. Non-IMEI transactions (streamed via DB::table + chunkById to avoid Eloquent/JSON memory bloat)
+                        $__profEnd();
+                        $__profBegin('nhpQuery+inventory_logs');
                         $nhpQuery = DB::table('stock_out_non_hp_items')
                             ->join('stock_outs', 'stock_out_non_hp_items.stock_out_id', '=', 'stock_outs.id')
                             ->leftJoin('products', 'stock_out_non_hp_items.product_id', '=', 'products.id')
@@ -2116,6 +2172,7 @@ class AuditController extends Controller
                                 }
                             }
                         }, 'stock_out_non_hp_items.id', 'nhp_id');
+                        $__profEnd();
 
 
 
@@ -2261,7 +2318,8 @@ class AuditController extends Controller
                                     'activityDeductions' => $activityDeductions,
                                     'paymentTotal_formula' => "baseSalesOnly({$baseSalesOnly}) + selisihTT({$selisihTT}) = {$paymentTotal}",
                                     'omsetBersih_formula' => "baseSalesOnly({$baseSalesOnly}) - deductions({$deductions}) = {$omsetBersih}",
-                                ]
+                                ],
+                                ...($__profActive ? ['profile' => $__profStats] : []),
                             ]
                         ];
                     } catch (\Throwable $e) {
