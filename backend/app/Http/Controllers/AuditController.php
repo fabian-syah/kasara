@@ -2184,23 +2184,76 @@ class AuditController extends Controller
                             }
                         }
 
-                        // Resolve fallback inventory_logs after cursor() closes so we never run queries while cursor is open
+                        // Batch-resolve fallback inventory_logs after cursor() closes (eliminates N+1)
+                        $pendingByLoc = ['branch' => [], 'warehouse' => [], 'online_shop' => [], 'none' => []];
                         foreach ($pendingLogKeys as $cKey => $meta) {
-                            if (!array_key_exists($cKey, $nhpLogMemo)) {
-                                $lastLog = DB::table('inventory_logs')
-                                    ->where('product_id', $meta['product_id'])
-                                    ->where('type', 'in')
-                                    ->where(function ($q) use ($meta) {
-                                        if ($meta['branch_id'])
-                                            $q->where('branch_id', $meta['branch_id']);
-                                        elseif ($meta['warehouse_id'])
-                                            $q->where('warehouse_id', $meta['warehouse_id']);
-                                        elseif ($meta['online_shop_id'])
-                                            $q->where('online_shop_id', $meta['online_shop_id']);
-                                    })
-                                    ->latest()
-                                    ->first();
-                                $nhpLogMemo[$cKey] = $lastLog->distributor_id ?? null;
+                            if (array_key_exists($cKey, $nhpLogMemo)) {
+                                continue;
+                            }
+                            $nhpLogMemo[$cKey] = null; // default if no log found
+                            if ($meta['branch_id']) {
+                                $pendingByLoc['branch'][$cKey] = $meta;
+                            } elseif ($meta['warehouse_id']) {
+                                $pendingByLoc['warehouse'][$cKey] = $meta;
+                            } elseif ($meta['online_shop_id']) {
+                                $pendingByLoc['online_shop'][$cKey] = $meta;
+                            } else {
+                                $pendingByLoc['none'][$cKey] = $meta;
+                            }
+                        }
+
+                        foreach (['branch' => 'branch_id', 'warehouse' => 'warehouse_id', 'online_shop' => 'online_shop_id'] as $locType => $locCol) {
+                            if (empty($pendingByLoc[$locType])) {
+                                continue;
+                            }
+                            foreach (array_chunk($pendingByLoc[$locType], 500, true) as $chunk) {
+                                $placeholders = [];
+                                $bindings = [];
+                                $keyByPair = [];
+                                foreach ($chunk as $cKey => $meta) {
+                                    $placeholders[] = '(?, ?)';
+                                    $bindings[] = (int) $meta['product_id'];
+                                    $bindings[] = (int) $meta[$locCol];
+                                    $keyByPair[$meta['product_id'] . '_' . $meta[$locCol]] = $cKey;
+                                }
+                                $inSql = implode(', ', $placeholders);
+                                $rows = DB::select(
+                                    "SELECT DISTINCT ON (product_id, {$locCol}) product_id, {$locCol}, distributor_id
+                                     FROM inventory_logs
+                                     WHERE type = 'in' AND (product_id, {$locCol}) IN ({$inSql})
+                                     ORDER BY product_id, {$locCol}, created_at DESC, id DESC",
+                                    $bindings
+                                );
+                                foreach ($rows as $row) {
+                                    $pairKey = $row->product_id . '_' . $row->{$locCol};
+                                    if (isset($keyByPair[$pairKey])) {
+                                        $nhpLogMemo[$keyByPair[$pairKey]] = $row->distributor_id ?? null;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!empty($pendingByLoc['none'])) {
+                            foreach (array_chunk($pendingByLoc['none'], 500, true) as $chunk) {
+                                $productIds = array_values(array_unique(array_map(fn($m) => (int) $m['product_id'], $chunk)));
+                                $keyByProd = [];
+                                foreach ($chunk as $cKey => $meta) {
+                                    $keyByProd[(int) $meta['product_id']] = $cKey;
+                                }
+                                $placeholders = implode(', ', array_fill(0, count($productIds), '?'));
+                                $rows = DB::select(
+                                    "SELECT DISTINCT ON (product_id) product_id, distributor_id
+                                     FROM inventory_logs
+                                     WHERE type = 'in' AND product_id IN ({$placeholders})
+                                     ORDER BY product_id, created_at DESC, id DESC",
+                                    $productIds
+                                );
+                                foreach ($rows as $row) {
+                                    $pid = (int) $row->product_id;
+                                    if (isset($keyByProd[$pid])) {
+                                        $nhpLogMemo[$keyByProd[$pid]] = $row->distributor_id ?? null;
+                                    }
+                                }
                             }
                         }
 
