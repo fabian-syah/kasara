@@ -37,6 +37,7 @@ class AuditSalesSnapshot extends Command
             'page' => 1,
             'lite' => 1,
             '__profile' => 1,
+            'fresh' => 1,
         ]);
         $request->setUserResolver(fn () => $user);
 

@@ -59,10 +59,12 @@ class StockOut extends Model
         // Note: `created` is emitted explicitly by controllers via RealtimeBroadcaster::emitStockOut()
         // after items/nonHpItems relations are attached and DB transaction commits.
         static::updated(function ($model) {
+            \Illuminate\Support\Facades\Cache::increment('audit_sales_cache_version');
             \App\Support\RealtimeBroadcaster::emitStockOut($model, 'updated', true);
         });
 
         static::deleted(function ($model) {
+            \Illuminate\Support\Facades\Cache::increment('audit_sales_cache_version');
             \App\Support\RealtimeBroadcaster::emitStockOut($model, 'deleted', true);
         });
     }
