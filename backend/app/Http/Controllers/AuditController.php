@@ -1591,8 +1591,167 @@ class AuditController extends Controller
                             return $category;
                         };
 
-                        // Fetch transactions with notes and sales_account for correct classification (streamed via chunkById)
+                        // Fetch transactions with notes and sales_account for correct classification
                         $__profBegin('rawStats');
+                        $baseSalesOnly = 0;
+                        $tradeSelisih = 0;
+                        $deductions = 0;
+                        $totalTradeOutgoing = 0;
+                        $totalTradeIncoming = 0;
+                        $totalDowngradeOutgoing = 0;
+                        $totalDowngradeIncoming = 0;
+                        $totalSudahDiaudit = 0;
+                        $totalBelumDiaudit = 0;
+                        $totalCancelGlobal = 0;
+                        $totalBalancingGlobal = 0;
+                        $totalTransaksi = 0;
+
+                        if ($isLite) {
+                            $catNormSql = "LOWER(REPLACE(COALESCE(stock_outs.category, ''), ' ', '_'))";
+                            $notesLowerSql = "LOWER(COALESCE(stock_outs.notes, ''))";
+                            $saLowerSql = "LOWER(COALESCE(stock_outs.sales_account, ''))";
+                            $isBaseSaleSql = "{$catNormSql} IN ('shopee','orderan_online','penjualan_offline','penjualan_store','penjualan_online_toko','pos','sale','bundling','brand_ambassador','event_/_sponsorship','event_sponsorship','dp','pelunasan_dp')";
+                            $isBalancingSql = "{$catNormSql} = 'balancing'";
+                            $isCancelSql = "{$catNormSql} = 'cancel_penjualan'";
+                            $isTtSql = "{$catNormSql} = 'tukar_tambah'";
+                            $isAngkatSql = "({$catNormSql} = 'angkat_barang' OR {$notesLowerSql} LIKE '%barang angkat%' OR {$notesLowerSql} LIKE '%angkat barang%' OR {$notesLowerSql} LIKE '%angkat_barang%' OR {$saLowerSql} LIKE '%barang angkat%' OR {$saLowerSql} LIKE '%angkat barang%' OR {$saLowerSql} LIKE '%angkat_barang%')";
+                            $isDowngradeSql = "({$catNormSql} = 'downgrade' OR {$notesLowerSql} LIKE '%downgrade%' OR {$saLowerSql} LIKE '%downgrade%')";
+                            $isRefundSql = "({$catNormSql} = 'refund' OR {$notesLowerSql} LIKE '%refund%' OR {$saLowerSql} LIKE '%refund%')";
+                            $noSplitSql = "(stock_outs.split_payments IS NULL OR stock_outs.split_payments::text = '' OR stock_outs.split_payments::text = 'null')";
+                            $priceSql = "CASE WHEN {$isBalancingSql} THEN COALESCE(stock_outs.selling_price, 0) WHEN {$catNormSql} IN ('dp', 'pelunasan_dp') THEN ABS(COALESCE(stock_outs.paid_amount, 0)) ELSE ABS(COALESCE(stock_outs.selling_price, 0)) END";
+
+                            $rawAggQuery = DB::table('stock_outs')
+                                ->leftJoin(DB::raw('(SELECT DISTINCT stock_out_id FROM audit_answers) as aa'), 'aa.stock_out_id', '=', 'stock_outs.id')
+                                ->whereIn('stock_outs.category', $salesCategories);
+                            $applyLocalScope($rawAggQuery);
+
+                            $aggRow = $rawAggQuery->selectRaw("
+                                COUNT(*) as total_transaksi,
+                                COUNT(*) FILTER (WHERE {$isCancelSql}) as total_cancel,
+                                COUNT(*) FILTER (WHERE NOT ({$isCancelSql}) AND aa.stock_out_id IS NOT NULL) as total_sudah_diaudit,
+                                COUNT(*) FILTER (WHERE NOT ({$isCancelSql}) AND aa.stock_out_id IS NULL) as total_belum_diaudit,
+                                COUNT(*) FILTER (WHERE {$isBalancingSql}) as total_balancing,
+                                COALESCE(SUM({$priceSql}) FILTER (WHERE NOT ({$isCancelSql}) AND NOT ({$isTtSql}) AND ({$isBaseSaleSql} OR {$isBalancingSql}) AND {$noSplitSql}), 0) as non_split_base_sales,
+                                COALESCE(SUM({$priceSql}) FILTER (WHERE NOT ({$isCancelSql}) AND NOT ({$isTtSql}) AND NOT ({$isBaseSaleSql}) AND NOT ({$isBalancingSql}) AND NOT ({$isAngkatSql}) AND NOT ({$isDowngradeSql}) AND ({$isRefundSql}) AND {$noSplitSql}), 0) +
+                                COALESCE(SUM({$priceSql}) FILTER (WHERE NOT ({$isCancelSql}) AND NOT ({$isTtSql}) AND NOT ({$isBaseSaleSql}) AND NOT ({$isBalancingSql}) AND ({$isAngkatSql}) AND {$noSplitSql}), 0) as non_split_deductions
+                            ")->first();
+
+                            $totalTransaksi = (int) ($aggRow->total_transaksi ?? 0);
+                            $totalCancelGlobal = (int) ($aggRow->total_cancel ?? 0);
+                            $totalSudahDiaudit = (int) ($aggRow->total_sudah_diaudit ?? 0);
+                            $totalBelumDiaudit = (int) ($aggRow->total_belum_diaudit ?? 0);
+                            $totalBalancingGlobal = (int) ($aggRow->total_balancing ?? 0);
+                            $baseSalesOnly = (float) ($aggRow->non_split_base_sales ?? 0);
+                            $deductions = (float) ($aggRow->non_split_deductions ?? 0);
+
+                            // Non-split payment method sums in SQL
+                            $pmAggQuery = DB::table('stock_outs')
+                                ->whereIn('stock_outs.category', $salesCategories)
+                                ->whereRaw("NOT ({$isCancelSql}) AND ({$isBaseSaleSql} OR {$isTtSql} OR {$isBalancingSql}) AND {$noSplitSql}");
+                            $applyLocalScope($pmAggQuery);
+                            foreach ($pmAggQuery->selectRaw("stock_outs.payment_method_id, COALESCE(SUM({$priceSql}), 0) as total")->groupBy('stock_outs.payment_method_id')->get() as $pmRow) {
+                                $mName = $pmRow->payment_method_id ? ($paymentMethods->get($pmRow->payment_method_id)?->name ?? 'Lainnya') : 'CASH TOKO';
+                                $pSums[$mName] = ($pSums[$mName] ?? 0) + (float) $pmRow->total;
+                            }
+
+                            // Fetch ONLY rows needing split_payments or tukar_tambah/downgrade exchange lookup
+                            $specialRawQuery = DB::table('stock_outs')
+                                ->whereIn('stock_outs.category', $salesCategories)
+                                ->whereRaw("NOT ({$isCancelSql}) AND (NOT ({$noSplitSql}) OR {$isTtSql} OR {$isDowngradeSql})")
+                                ->select('stock_outs.id', 'payment_method_id', 'category', 'receipt_id', 'selling_price', 'paid_amount', 'split_payments', 'notes', 'sales_account');
+                            $applyLocalScope($specialRawQuery);
+
+                            $specialRawQuery->chunkById(5000, function ($rawChunk) use (
+                                $paymentMethods,
+                                &$pSums,
+                                &$baseSalesOnly,
+                                &$tradeSelisih,
+                                &$deductions,
+                                &$totalTradeOutgoing,
+                                &$totalTradeIncoming,
+                                &$totalDowngradeOutgoing,
+                                &$totalDowngradeIncoming
+                            ) {
+                                $exchangeMaps = self::fetchExchangeMaps($rawChunk);
+                                $ttMap = $exchangeMaps['tt'];
+                                $dgMap = $exchangeMaps['dg'];
+
+                                foreach ($rawChunk as $ps) {
+                                    $notes = strtolower($ps->notes ?? '');
+                                    $sa = strtolower($ps->sales_account ?? '');
+                                    $cat = strtolower(str_replace(' ', '_', $ps->category ?? ''));
+                                    $price = $cat === 'balancing' ? (float) ($ps->selling_price ?? 0) : (in_array($cat, ['dp', 'pelunasan_dp']) ? max(0, abs((float) ($ps->paid_amount ?? 0))) : max(0, abs((float) ($ps->selling_price ?? 0))));
+                                    $cleanReceipt = strtolower(trim((string) ($ps->receipt_id ?? '')));
+
+                                    $saleType = 'ignored';
+                                    if ($cat === 'tukar_tambah') {
+                                        $saleType = 'tukar_tambah';
+                                    } elseif (in_array($cat, ['shopee', 'orderan_online', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'pos', 'sale', 'bundling', 'brand_ambassador', 'event_/_sponsorship', 'event_sponsorship', 'dp', 'pelunasan_dp'])) {
+                                        $saleType = 'base_sale';
+                                    } elseif (str_contains($notes, 'barang angkat') || str_contains($notes, 'angkat barang') || str_contains($notes, 'angkat_barang') || str_contains($sa, 'barang angkat') || str_contains($sa, 'angkat barang') || str_contains($sa, 'angkat_barang') || $cat === 'angkat_barang') {
+                                        $saleType = 'angkat_barang';
+                                    } elseif ($cat === 'downgrade' || str_contains($notes, 'downgrade') || str_contains($sa, 'downgrade')) {
+                                        $saleType = 'downgrade';
+                                    } elseif ($cat === 'refund' || str_contains($notes, 'refund') || str_contains($sa, 'refund')) {
+                                        $saleType = 'refund';
+                                    } elseif ($cat === 'balancing') {
+                                        $saleType = 'balancing';
+                                    }
+
+                                    $spTotal = 0;
+                                    $hasSplit = false;
+                                    if ($ps->split_payments) {
+                                        $sData = is_string($ps->split_payments) ? json_decode($ps->split_payments, true) : $ps->split_payments;
+                                        if (is_array($sData)) {
+                                            $hasSplit = true;
+                                            $remainingToAllocate = $price;
+                                            foreach ($sData as $sp) {
+                                                $amt = abs((float) ($sp['amount'] ?? 0));
+                                                if ($saleType === 'balancing' && $price < 0) {
+                                                    $amt = -$amt;
+                                                }
+                                                $spTotal += abs($amt);
+                                                if ($saleType === 'base_sale' || $saleType === 'tukar_tambah' || $saleType === 'balancing') {
+                                                    $pm = $paymentMethods->get($sp['payment_method_id'] ?? ($sp['method_id'] ?? null));
+                                                    $mName = $pm?->name ?? 'Lainnya';
+                                                    $allocatedAmt = min($amt, $remainingToAllocate);
+                                                    $pSums[$mName] = ($pSums[$mName] ?? 0) + $allocatedAmt;
+                                                    $remainingToAllocate -= $allocatedAmt;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    $effectivePrice = ($spTotal > 0 && $cat !== 'balancing') ? min($spTotal, $price) : $price;
+
+                                    if ($hasSplit && ($saleType === 'base_sale' || $saleType === 'balancing')) {
+                                        $baseSalesOnly += $effectivePrice;
+                                    } elseif ($saleType === 'tukar_tambah') {
+                                        $ttRec = $ttMap[$cleanReceipt] ?? null;
+                                        $outPrice = floatval($ttRec->outgoing_price ?? 0);
+                                        if ($outPrice <= 0) {
+                                            $outPrice = $effectivePrice;
+                                        }
+                                        $inPrice = floatval($ttRec->incoming_cost_price ?? 0);
+                                        $totalTradeOutgoing += $outPrice;
+                                        $totalTradeIncoming += $inPrice;
+                                        $tradeSelisih += $effectivePrice;
+                                    } elseif ($saleType === 'downgrade') {
+                                        $dgRec = $dgMap[$cleanReceipt] ?? null;
+                                        $outDg = floatval($dgRec->outgoing_price ?? 0);
+                                        $inDg = floatval($dgRec->incoming_cost_price ?? 0);
+                                        if ($outDg > 0 || $inDg > 0) {
+                                            $totalDowngradeOutgoing += $outDg;
+                                            $totalDowngradeIncoming += $inDg;
+                                        } else {
+                                            $deductions += $effectivePrice;
+                                        }
+                                    } elseif ($hasSplit && ($saleType === 'refund' || $saleType === 'angkat_barang')) {
+                                        $deductions += $effectivePrice;
+                                    }
+                                }
+                            }, 'stock_outs.id', 'id');
+                        } else {
                         $rawStatsQuery = DB::table('stock_outs');
                         $applyLocalScope($rawStatsQuery);
                         $rawStatsQuery->whereIn('stock_outs.category', $salesCategories)
@@ -1608,19 +1767,6 @@ class AuditController extends Controller
                                 'notes',
                                 'sales_account'
                             );
-
-                        $baseSalesOnly = 0;
-                        $tradeSelisih = 0;
-                        $deductions = 0;
-                        $totalTradeOutgoing = 0;
-                        $totalTradeIncoming = 0;
-                        $totalDowngradeOutgoing = 0;
-                        $totalDowngradeIncoming = 0;
-                        $totalSudahDiaudit = 0;
-                        $totalBelumDiaudit = 0;
-                        $totalCancelGlobal = 0;
-                        $totalBalancingGlobal = 0;
-                        $totalTransaksi = 0;
 
                         $rawStatsQuery->chunkById(5000, function ($rawChunk) use (
                             $paymentMethods,
@@ -1745,6 +1891,7 @@ class AuditController extends Controller
                                 }
                             }
                         }, 'stock_outs.id', 'id');
+                        }
 
                         $paymentTotal = $baseSalesOnly + $totalTradeOutgoing + $totalDowngradeOutgoing;
                         $omsetBersih = $paymentTotal - $totalTradeIncoming - $totalDowngradeIncoming - $deductions;
@@ -1839,6 +1986,82 @@ class AuditController extends Controller
                         $receiptHpDiscounts = [];
 
                         $__profBegin('allHpSums+allNhpSums+trxQuery');
+                        if ($isLite) {
+                            $stdCats = ['shopee', 'orderan_online', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'sale', 'pos', 'bundling', 'dp', 'pelunasan_dp'];
+                            $hpReceiptTotals = DB::table('stock_out_items')
+                                ->join('stock_outs', 'stock_out_items.stock_out_id', '=', 'stock_outs.id')
+                                ->whereIn('stock_outs.category', $stdCats)
+                                ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate])
+                                ->whereNull('stock_outs.deleted_at');
+                            $applyLocalScope($hpReceiptTotals);
+                            $hpReceiptTotals->groupBy('stock_outs.receipt_id')
+                                ->select('stock_outs.receipt_id', DB::raw('SUM(stock_out_items.selling_price - COALESCE(stock_out_items.item_discount, 0)) as hp_total'));
+
+                            $nhpReceiptTotals = DB::table('stock_out_non_hp_items')
+                                ->join('stock_outs', 'stock_out_non_hp_items.stock_out_id', '=', 'stock_outs.id')
+                                ->whereIn('stock_outs.category', $stdCats)
+                                ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate])
+                                ->whereNull('stock_outs.deleted_at');
+                            $applyLocalScope($nhpReceiptTotals);
+                            $nhpReceiptTotals->groupBy('stock_outs.receipt_id')
+                                ->select('stock_outs.receipt_id', DB::raw('SUM((stock_out_non_hp_items.selling_price - COALESCE(stock_out_non_hp_items.item_discount, 0)) * stock_out_non_hp_items.quantity) as nhp_total'));
+
+                            $trxBase = DB::table('stock_outs')
+                                ->whereIn('stock_outs.category', $stdCats)
+                                ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate])
+                                ->whereNull('stock_outs.deleted_at')
+                                ->select('stock_outs.receipt_id', 'stock_outs.selling_price', 'stock_outs.paid_amount', 'stock_outs.category', 'stock_outs.split_payments');
+                            $applyLocalScope($trxBase);
+
+                            $discRows = DB::query()
+                                ->fromSub($trxBase, 't')
+                                ->leftJoinSub($hpReceiptTotals, 'h', 'h.receipt_id', '=', 't.receipt_id')
+                                ->leftJoinSub($nhpReceiptTotals, 'n', 'n.receipt_id', '=', 't.receipt_id')
+                                ->select(
+                                    't.receipt_id',
+                                    't.selling_price',
+                                    't.paid_amount',
+                                    't.category',
+                                    't.split_payments',
+                                    DB::raw('COALESCE(h.hp_total, 0) as hp_total'),
+                                    DB::raw('COALESCE(h.hp_total, 0) + COALESCE(n.nhp_total, 0) as sum_items')
+                                )
+                                ->whereRaw("(
+                                    (COALESCE(h.hp_total, 0) + COALESCE(n.nhp_total, 0) = 0 AND LOWER(t.category) IN ('dp', 'pelunasan_dp'))
+                                    OR (COALESCE(h.hp_total, 0) + COALESCE(n.nhp_total, 0) > 0 AND ABS((COALESCE(h.hp_total, 0) + COALESCE(n.nhp_total, 0)) - (CASE WHEN LOWER(t.category) IN ('dp', 'pelunasan_dp') THEN ABS(COALESCE(t.paid_amount, 0)) ELSE ABS(COALESCE(t.selling_price, 0)) END)) > 0.01)
+                                    OR t.split_payments IS NOT NULL
+                                )")
+                                ->cursor();
+
+                            foreach ($discRows as $trx) {
+                                if (!in_array(strtolower($trx->category), ['refund', 'angkat_barang', 'cancel_penjualan', 'tukar_unit', 'tukar_tambah'])) {
+                                    $sumItems = (float) $trx->sum_items;
+                                    $price = (strtolower($trx->category) === 'pelunasan_dp' || strtolower($trx->category) === 'dp')
+                                        ? max(0, abs((float) ($trx->paid_amount ?? 0)))
+                                        : max(0, abs((float) ($trx->selling_price ?? 0)));
+
+                                    $spTotal = 0;
+                                    if ($trx->split_payments) {
+                                        $sData = is_string($trx->split_payments) ? json_decode($trx->split_payments, true) : $trx->split_payments;
+                                        if (is_array($sData)) {
+                                            foreach ($sData as $sp) {
+                                                $spTotal += abs((float) ($sp['amount'] ?? 0));
+                                            }
+                                        }
+                                    }
+                                    $targetOmset = ($spTotal > 0) ? min($spTotal, $price) : $price;
+
+                                    if ($sumItems == 0 && in_array(strtolower($trx->category), ['dp', 'pelunasan_dp'])) {
+                                        $mapRp['hp'] = ($mapRp['hp'] ?? 0) + $targetOmset;
+                                    }
+
+                                    if ($sumItems > 0 && $targetOmset > 0 && abs($sumItems - $targetOmset) > 0.01) {
+                                        $receiptHpDiscounts[$trx->receipt_id] = $sumItems - $targetOmset;
+                                        $hpSumsByReceipt[$trx->receipt_id] = (float) $trx->hp_total;
+                                    }
+                                }
+                            }
+                        } else {
                         $allHpSums = DB::table('stock_out_items')
                             ->join('stock_outs', 'stock_out_items.stock_out_id', '=', 'stock_outs.id')
                             ->whereIn('stock_outs.category', ['shopee', 'orderan_online', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'sale', 'pos', 'bundling', 'dp', 'pelunasan_dp'])
@@ -1904,10 +2127,90 @@ class AuditController extends Controller
                                 }
                             }
                         }, 'stock_outs.id', 'id');
+                        }
                         $__profEnd();
 
                         $__profBegin('hpItems');
                         $totalHpItems = 0;
+                        $activityCountsLite = ['refund' => 0, 'retur' => 0, 'angkat_barang' => 0, 'tukar_unit' => 0, 'tukar_tambah' => 0, 'downgrade' => 0, 'in_tt' => 0, 'in_dg' => 0, 'out_dg' => 0];
+                        if ($isLite) {
+                            $hpGrouped = $hpItemsQuery
+                                ->select(
+                                    'products.name',
+                                    'products.brand',
+                                    'product_details.distributor_id',
+                                    'stock_outs.category',
+                                    'stock_outs.notes',
+                                    'stock_outs.sales_account',
+                                    DB::raw('COUNT(*) as unit_count'),
+                                    DB::raw('COALESCE(SUM(stock_out_items.selling_price - COALESCE(stock_out_items.item_discount, 0)), 0) as sum_net_price'),
+                                    DB::raw('COALESCE(SUM(ABS(COALESCE(stock_outs.selling_price, 0))), 0) as sum_abs_total_diff')
+                                )
+                                ->groupBy(
+                                    'products.name',
+                                    'products.brand',
+                                    'product_details.distributor_id',
+                                    'stock_outs.category',
+                                    'stock_outs.notes',
+                                    'stock_outs.sales_account'
+                                )
+                                ->cursor();
+
+                            foreach ($hpGrouped as $hp) {
+                                $cnt = (int) $hp->unit_count;
+                                $totalHpItems += $cnt;
+                                $catLower = $resolveActualCategory($hp->category, $hp->notes, $hp->sales_account);
+                                if (in_array($catLower, ['refund', 'retur', 'angkat_barang', 'tukar_unit', 'tukar_tambah', 'downgrade'])) {
+                                    $key = $catLower === 'downgrade' ? 'out_dg' : $catLower;
+                                    $activityCountsLite[$key] += $cnt;
+                                }
+
+                                $isStandardSale = !in_array($catLower, ['refund', 'angkat_barang', 'cancel_penjualan', 'tukar_unit']);
+                                $itemCat = $getCategoryByItem($hp->distributor_id, true, $hp->name);
+                                for ($u = 0; $u < $cnt; $u++) {
+                                    $addUnitToMap($map, $hp->brand, $itemCat, $catLower);
+                                }
+
+                                if ($isStandardSale || $catLower === 'tukar_tambah') {
+                                    if ($catLower === 'tukar_tambah') {
+                                        $productTradeSelisih += (float) $hp->sum_abs_total_diff;
+                                    }
+                                    if (!isset($mapRp[$itemCat])) {
+                                        $mapRp[$itemCat] = 0;
+                                    }
+                                    $mapRp[$itemCat] += (float) $hp->sum_net_price;
+                                }
+                            }
+
+                            if (!empty($receiptHpDiscounts)) {
+                                foreach (array_chunk(array_keys($receiptHpDiscounts), 500) as $rChunk) {
+                                    $discItems = DB::table('stock_out_items')
+                                        ->join('stock_outs', 'stock_out_items.stock_out_id', '=', 'stock_outs.id')
+                                        ->leftJoin('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
+                                        ->leftJoin('products', 'product_details.product_id', '=', 'products.id')
+                                        ->whereIn('stock_outs.receipt_id', $rChunk)
+                                        ->whereNull('stock_outs.deleted_at')
+                                        ->select('products.name', 'product_details.distributor_id', 'stock_out_items.selling_price as item_price', 'stock_out_items.item_discount', 'stock_outs.category', 'stock_outs.notes', 'stock_outs.sales_account', 'stock_outs.receipt_id')
+                                        ->get();
+                                    foreach ($discItems as $di) {
+                                        $catLower = $resolveActualCategory($di->category, $di->notes, $di->sales_account);
+                                        $isStandardSale = !in_array($catLower, ['refund', 'angkat_barang', 'cancel_penjualan', 'tukar_unit']);
+                                        if ($isStandardSale && $catLower !== 'tukar_tambah') {
+                                            $receiptId = $di->receipt_id ?? 'unknown';
+                                            if (isset($receiptHpDiscounts[$receiptId])) {
+                                                $disc = $receiptHpDiscounts[$receiptId];
+                                                $hpTotal = $hpSumsByReceipt[$receiptId] ?? 0;
+                                                if ($hpTotal > 0) {
+                                                    $price = (float) $di->item_price - (float) ($di->item_discount ?? 0);
+                                                    $itemCat = $getCategoryByItem($di->distributor_id, true, $di->name);
+                                                    $mapRp[$itemCat] = ($mapRp[$itemCat] ?? 0) - (($price / $hpTotal) * $disc);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
                         foreach ($hpItemsQuery->select('products.name', 'products.brand', 'product_details.distributor_id', 'product_details.storage', 'product_details.cost_price', 'stock_out_items.selling_price as item_price', 'stock_out_items.item_discount', 'stock_outs.category', 'product_details.imei', 'stock_outs.selling_price as total_diff', 'stock_outs.notes', 'stock_outs.sales_account', 'stock_outs.paid_amount', 'stock_outs.selling_price as trx_selling_price', 'stock_outs.receipt_id', 'stock_outs.total_discount')->cursor() as $hp) {
                             $totalHpItems++;
                             $catLower = $resolveActualCategory($hp->category, $hp->notes, $hp->sales_account);
@@ -1957,8 +2260,44 @@ class AuditController extends Controller
                         }
 
                         // 1b. Fetch ALL Incoming Trade-In Units (In TT) explicitly for report activity breakdown
+                        }
                         $__profEnd();
                         $__profBegin('ttIncoming+dgIncoming');
+                        if ($isLite) {
+                            $ttBase = DB::table('tukar_tambahs')
+                                ->join('stock_outs', function ($join) {
+                                    $join->on(DB::raw('LOWER(TRIM(tukar_tambahs.receipt_id))'), '=', DB::raw('LOWER(TRIM(stock_outs.receipt_id))'));
+                                })
+                                ->whereNull('stock_outs.deleted_at')
+                                ->where('stock_outs.category', '!=', 'cancel_penjualan');
+                            $applyLocalScope($ttBase);
+
+                            $emptyTtSql = "(tukar_tambahs.incoming_items IS NULL OR tukar_tambahs.incoming_items::text = '' OR tukar_tambahs.incoming_items::text = '[]' OR tukar_tambahs.incoming_items::text = 'null')";
+                            $activityCountsLite['in_tt'] += (int) (clone $ttBase)->whereRaw($emptyTtSql)->count();
+
+                            foreach ((clone $ttBase)->whereRaw("NOT ({$emptyTtSql})")->select('tukar_tambahs.incoming_items')->cursor() as $itt) {
+                                $inItemsRaw = is_string($itt->incoming_items) ? json_decode($itt->incoming_items, true) : $itt->incoming_items;
+                                if (is_array($inItemsRaw) && count($inItemsRaw) > 0) {
+                                    foreach ($inItemsRaw as $inItem) {
+                                        $imeis = $inItem['imeis'] ?? [];
+                                        $activityCountsLite['in_tt'] += max(1, is_array($imeis) ? count($imeis) : 0);
+                                    }
+                                } else {
+                                    $activityCountsLite['in_tt']++;
+                                }
+                            }
+
+                            $dgBase = DB::table('downgrades')
+                                ->join('stock_outs', function ($join) {
+                                    $join->on(DB::raw('LOWER(TRIM(downgrades.receipt_id))'), '=', DB::raw('LOWER(TRIM(stock_outs.receipt_id))'));
+                                })
+                                ->whereNull('stock_outs.deleted_at')
+                                ->where('stock_outs.category', '!=', 'cancel_penjualan');
+                            $applyLocalScope($dgBase);
+                            $dgCount = (int) $dgBase->count();
+                            $activityCountsLite['downgrade'] += $dgCount;
+                            $activityCountsLite['in_dg'] += $dgCount;
+                        } else {
                         $ttIncomingQuery = DB::table('tukar_tambahs')
                             ->join('stock_outs', function ($join) {
                                 $join->on(DB::raw('LOWER(TRIM(tukar_tambahs.receipt_id))'), '=', DB::raw('LOWER(TRIM(stock_outs.receipt_id))'));
@@ -2045,9 +2384,231 @@ class AuditController extends Controller
                             ];
                         }
 
-                        // 2. Non-IMEI transactions (streamed via DB::table + chunkById to avoid Eloquent/JSON memory bloat)
+                        // 2. Non-IMEI transactions (SQL GROUP BY for lite=1, cursor() for non-lite)
+                        }
                         $__profEnd();
                         $__profBegin('nhpQuery+inventory_logs');
+                        if ($isLite) {
+                            $nhpGroupedQuery = DB::table('stock_out_non_hp_items')
+                                ->join('stock_outs', 'stock_out_non_hp_items.stock_out_id', '=', 'stock_outs.id')
+                                ->leftJoin('products', 'stock_out_non_hp_items.product_id', '=', 'products.id')
+                                ->whereIn('stock_outs.category', $salesCategories)
+                                ->select(
+                                    'stock_out_non_hp_items.product_id',
+                                    'stock_out_non_hp_items.distributor_id',
+                                    'products.name as product_name',
+                                    'products.brand as product_brand',
+                                    'stock_outs.category as trx_category',
+                                    'stock_outs.notes as trx_notes',
+                                    'stock_outs.sales_account as trx_sales_account',
+                                    'stock_outs.branch_id as trx_branch_id',
+                                    'stock_outs.warehouse_id as trx_warehouse_id',
+                                    'stock_outs.online_shop_id as trx_online_shop_id',
+                                    DB::raw('COUNT(*) as row_count'),
+                                    DB::raw('COALESCE(SUM(stock_out_non_hp_items.quantity), 0) as total_qty'),
+                                    DB::raw('COALESCE(SUM((stock_out_non_hp_items.selling_price - COALESCE(stock_out_non_hp_items.item_discount, 0)) * stock_out_non_hp_items.quantity), 0) as total_net_price'),
+                                    DB::raw('COALESCE(SUM(ABS(COALESCE(stock_out_non_hp_items.selling_price, 0)) * stock_out_non_hp_items.quantity), 0) as total_abs_price')
+                                )
+                                ->groupBy(
+                                    'stock_out_non_hp_items.product_id',
+                                    'stock_out_non_hp_items.distributor_id',
+                                    'products.name',
+                                    'products.brand',
+                                    'stock_outs.category',
+                                    'stock_outs.notes',
+                                    'stock_outs.sales_account',
+                                    'stock_outs.branch_id',
+                                    'stock_outs.warehouse_id',
+                                    'stock_outs.online_shop_id'
+                                );
+                            $applyLocalScope($nhpGroupedQuery);
+
+                            $totalNhpItems = 0;
+                            $nhpLogMemo = [];
+                            $pendingLogKeys = [];
+                            $pendingNhpGroups = [];
+
+                            $applyNhpGroupStats = function (
+                                $did,
+                                string $catLower,
+                                int $qty,
+                                string $productName,
+                                string $productBrand,
+                                float $totalNetPrice,
+                                float $totalAbsPrice
+                            ) use (
+                                $getCategoryByItem,
+                                &$map,
+                                &$mapRp,
+                                &$productTradeSelisih
+                            ) {
+                                $cat = $getCategoryByItem($did, false, $productName);
+                                $isStandardSale = !in_array($catLower, ['refund', 'angkat_barang', 'cancel_penjualan', 'downgrade', 'tukar_unit']);
+
+                                if ($isStandardSale || $catLower === 'tukar_tambah') {
+                                    if ($cat === 'apple_lux') {
+                                        $map['apple_lux'] += $qty;
+                                    } elseif ($cat === 'hp') {
+                                        $brand = strtolower($productBrand);
+                                        if ($brand === 'apple' || str_contains($brand, 'iphone'))
+                                            $map['iphone'] += $qty;
+                                        else
+                                            $map['android'] += $qty;
+
+                                        if (!isset($map['hp']))
+                                            $map['hp'] = 0;
+                                        $map['hp'] += $qty;
+                                    } else {
+                                        if (!isset($map[$cat]))
+                                            $map[$cat] = 0;
+                                        $map[$cat] += $qty;
+                                    }
+
+                                    if (!isset($mapRp[$cat]))
+                                        $mapRp[$cat] = 0;
+
+                                    if ($catLower === 'tukar_tambah') {
+                                        $productTradeSelisih += $totalAbsPrice;
+                                        $mapRp[$cat] += $totalAbsPrice;
+                                    } else {
+                                        $mapRp[$cat] += $totalNetPrice;
+                                    }
+                                }
+                            };
+
+                            foreach ($nhpGroupedQuery->cursor() as $item) {
+                                $catLower = $resolveActualCategory($item->trx_category, $item->trx_notes, $item->trx_sales_account);
+
+                                if (in_array($catLower, ['refund', 'retur', 'angkat_barang', 'tukar_unit', 'tukar_tambah', 'downgrade'])) {
+                                    $key = $catLower === 'downgrade' ? 'out_dg' : $catLower;
+                                    $activityCountsLite[$key] += (int) $item->row_count;
+                                }
+
+                                $qty = (int) $item->total_qty;
+                                $totalNhpItems += $qty;
+                                $did = $item->distributor_id;
+
+                                if ($did) {
+                                    $applyNhpGroupStats(
+                                        $did,
+                                        $catLower,
+                                        $qty,
+                                        (string) ($item->product_name ?? ''),
+                                        (string) ($item->product_brand ?? ''),
+                                        (float) ($item->total_net_price ?? 0),
+                                        (float) ($item->total_abs_price ?? 0)
+                                    );
+                                } else {
+                                    $lType = $item->trx_branch_id ? 'b' : ($item->trx_warehouse_id ? 'w' : ($item->trx_online_shop_id ? 'o' : 'n'));
+                                    $lId = $item->trx_branch_id ?: ($item->trx_warehouse_id ?: ($item->trx_online_shop_id ?: 0));
+                                    $cKey = "{$item->product_id}_{$lType}_{$lId}";
+
+                                    if (!isset($pendingLogKeys[$cKey])) {
+                                        $pendingLogKeys[$cKey] = [
+                                            'product_id' => $item->product_id,
+                                            'branch_id' => $item->trx_branch_id,
+                                            'warehouse_id' => $item->trx_warehouse_id,
+                                            'online_shop_id' => $item->trx_online_shop_id,
+                                        ];
+                                    }
+
+                                    $pendingNhpGroups[] = [
+                                        'cKey' => $cKey,
+                                        'catLower' => $catLower,
+                                        'qty' => $qty,
+                                        'product_name' => (string) ($item->product_name ?? ''),
+                                        'product_brand' => (string) ($item->product_brand ?? ''),
+                                        'total_net_price' => (float) ($item->total_net_price ?? 0),
+                                        'total_abs_price' => (float) ($item->total_abs_price ?? 0),
+                                    ];
+                                }
+                            }
+
+                            $pendingByLoc = ['branch' => [], 'warehouse' => [], 'online_shop' => [], 'none' => []];
+                            foreach ($pendingLogKeys as $cKey => $meta) {
+                                if (array_key_exists($cKey, $nhpLogMemo)) {
+                                    continue;
+                                }
+                                $nhpLogMemo[$cKey] = null;
+                                if ($meta['branch_id']) {
+                                    $pendingByLoc['branch'][$cKey] = $meta;
+                                } elseif ($meta['warehouse_id']) {
+                                    $pendingByLoc['warehouse'][$cKey] = $meta;
+                                } elseif ($meta['online_shop_id']) {
+                                    $pendingByLoc['online_shop'][$cKey] = $meta;
+                                } else {
+                                    $pendingByLoc['none'][$cKey] = $meta;
+                                }
+                            }
+
+                            foreach (['branch' => 'branch_id', 'warehouse' => 'warehouse_id', 'online_shop' => 'online_shop_id'] as $locType => $locCol) {
+                                if (empty($pendingByLoc[$locType])) {
+                                    continue;
+                                }
+                                foreach (array_chunk($pendingByLoc[$locType], 500, true) as $chunk) {
+                                    $placeholders = [];
+                                    $bindings = [];
+                                    $keyByPair = [];
+                                    foreach ($chunk as $cKey => $meta) {
+                                        $placeholders[] = '(?, ?)';
+                                        $bindings[] = (int) $meta['product_id'];
+                                        $bindings[] = (int) $meta[$locCol];
+                                        $keyByPair[$meta['product_id'] . '_' . $meta[$locCol]] = $cKey;
+                                    }
+                                    $inSql = implode(', ', $placeholders);
+                                    $rows = DB::select(
+                                        "SELECT DISTINCT ON (product_id, {$locCol}) product_id, {$locCol}, distributor_id
+                                         FROM inventory_logs
+                                         WHERE type = 'in' AND (product_id, {$locCol}) IN ({$inSql})
+                                         ORDER BY product_id, {$locCol}, created_at DESC, id DESC",
+                                        $bindings
+                                    );
+                                    foreach ($rows as $row) {
+                                        $pairKey = $row->product_id . '_' . $row->{$locCol};
+                                        if (isset($keyByPair[$pairKey])) {
+                                            $nhpLogMemo[$keyByPair[$pairKey]] = $row->distributor_id ?? null;
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (!empty($pendingByLoc['none'])) {
+                                foreach (array_chunk($pendingByLoc['none'], 500, true) as $chunk) {
+                                    $productIds = array_values(array_unique(array_map(fn($m) => (int) $m['product_id'], $chunk)));
+                                    $keyByProd = [];
+                                    foreach ($chunk as $cKey => $meta) {
+                                        $keyByProd[(int) $meta['product_id']] = $cKey;
+                                    }
+                                    $placeholders = implode(', ', array_fill(0, count($productIds), '?'));
+                                    $rows = DB::select(
+                                        "SELECT DISTINCT ON (product_id) product_id, distributor_id
+                                         FROM inventory_logs
+                                         WHERE type = 'in' AND product_id IN ({$placeholders})
+                                         ORDER BY product_id, created_at DESC, id DESC",
+                                        $productIds
+                                    );
+                                    foreach ($rows as $row) {
+                                        $pid = (int) $row->product_id;
+                                        if (isset($keyByProd[$pid])) {
+                                            $nhpLogMemo[$keyByProd[$pid]] = $row->distributor_id ?? null;
+                                        }
+                                    }
+                                }
+                            }
+
+                            foreach ($pendingNhpGroups as $pItem) {
+                                $applyNhpGroupStats(
+                                    $nhpLogMemo[$pItem['cKey']] ?? null,
+                                    $pItem['catLower'],
+                                    $pItem['qty'],
+                                    $pItem['product_name'],
+                                    $pItem['product_brand'],
+                                    $pItem['total_net_price'],
+                                    $pItem['total_abs_price']
+                                );
+                            }
+                            unset($pendingLogKeys, $pendingNhpGroups);
+                        } else {
                         $nhpQuery = DB::table('stock_out_non_hp_items')
                             ->join('stock_outs', 'stock_out_non_hp_items.stock_out_id', '=', 'stock_outs.id')
                             ->leftJoin('products', 'stock_out_non_hp_items.product_id', '=', 'products.id')
@@ -2269,6 +2830,7 @@ class AuditController extends Controller
                             );
                         }
                         unset($pendingLogKeys, $pendingNhpItems);
+                        }
                         $__profEnd();
 
 
@@ -2381,15 +2943,15 @@ class AuditController extends Controller
                             'stock_details' => $rawStockDetails,
                             'sold_details' => $soldDetails,
                             'activities' => [
-                                'tukar_unit' => count($activityDetails['tukar_unit'] ?? []),
-                                'tukar_tambah' => count($activityDetails['tukar_tambah'] ?? []),
-                                'downgrade' => count($activityDetails['downgrade'] ?? []),
-                                'refund' => count($activityDetails['refund'] ?? []),
-                                'retur' => count($activityDetails['retur'] ?? []),
-                                'angkat_barang' => count($activityDetails['angkat_barang'] ?? []),
-                                'in_tt' => count($activityDetails['in_tt'] ?? []),
-                                'in_dg' => count($activityDetails['in_dg'] ?? []),
-                                'out_dg' => count($activityDetails['out_dg'] ?? []),
+                                'tukar_unit' => $isLite ? $activityCountsLite['tukar_unit'] : count($activityDetails['tukar_unit'] ?? []),
+                                'tukar_tambah' => $isLite ? $activityCountsLite['tukar_tambah'] : count($activityDetails['tukar_tambah'] ?? []),
+                                'downgrade' => $isLite ? $activityCountsLite['downgrade'] : count($activityDetails['downgrade'] ?? []),
+                                'refund' => $isLite ? $activityCountsLite['refund'] : count($activityDetails['refund'] ?? []),
+                                'retur' => $isLite ? $activityCountsLite['retur'] : count($activityDetails['retur'] ?? []),
+                                'angkat_barang' => $isLite ? $activityCountsLite['angkat_barang'] : count($activityDetails['angkat_barang'] ?? []),
+                                'in_tt' => $isLite ? $activityCountsLite['in_tt'] : count($activityDetails['in_tt'] ?? []),
+                                'in_dg' => $isLite ? $activityCountsLite['in_dg'] : count($activityDetails['in_dg'] ?? []),
+                                'out_dg' => $isLite ? $activityCountsLite['out_dg'] : count($activityDetails['out_dg'] ?? []),
                                 'balancing' => $totalBalancingGlobal ?? 0,
                                 'details' => $activityDetails
                             ],
@@ -2466,7 +3028,49 @@ class AuditController extends Controller
                 ? \App\Models\Product::whereIn('id', $fallbackNonHpProductIds)->get()->keyBy('id')
                 : collect();
 
-            $dailySales = collect($paginatedSales->items())->map(function ($trx) use ($branches, $onlineShops, $warehouses, $questions, $paymentMethods, $distributors, $productTypes, $fallbackProducts, $ttData, $dgData, $ueData, $rfData) {
+            // Batch-load original transactions for refund_dp & balancing to prevent N+1 queries inside map()
+            $pageItems = collect($paginatedSales->items());
+            $parentDpIds = $pageItems
+                ->filter(fn($t) => strtolower($t->category) === 'refund_dp' && !empty($t->parent_dp_id))
+                ->pluck('parent_dp_id')
+                ->unique()
+                ->values()
+                ->all();
+            $parentDpMap = !empty($parentDpIds)
+                ? \App\Models\StockOut::with(['items.product', 'nonHpDetails.product'])->whereIn('id', $parentDpIds)->get()->keyBy('id')
+                : collect();
+
+            $refundDpCustomers = $pageItems
+                ->filter(fn($t) => strtolower($t->category) === 'refund_dp' && empty($t->parent_dp_id) && !empty($t->customer_name))
+                ->pluck('customer_name')
+                ->unique()
+                ->values()
+                ->all();
+            $dpByCustomerMap = !empty($refundDpCustomers)
+                ? \App\Models\StockOut::with(['items.product', 'nonHpDetails.product'])
+                    ->whereIn('customer_name', $refundDpCustomers)
+                    ->where('category', 'dp')
+                    ->latest()
+                    ->get()
+                    ->groupBy('customer_name')
+                : collect();
+
+            $balancingCustomers = $pageItems
+                ->filter(fn($t) => strtolower($t->category) === 'balancing' && !empty($t->customer_name))
+                ->pluck('customer_name')
+                ->unique()
+                ->values()
+                ->all();
+            $balancingOrigMap = !empty($balancingCustomers)
+                ? \App\Models\StockOut::with(['items.product'])
+                    ->whereIn('customer_name', $balancingCustomers)
+                    ->whereNotIn('category', ['balancing', 'refund', 'cancel_penjualan', 'angkat_barang'])
+                    ->latest()
+                    ->get()
+                    ->groupBy('customer_name')
+                : collect();
+
+            $dailySales = $pageItems->map(function ($trx) use ($branches, $onlineShops, $warehouses, $questions, $paymentMethods, $distributors, $productTypes, $fallbackProducts, $ttData, $dgData, $ueData, $rfData, $parentDpMap, $dpByCustomerMap, $balancingOrigMap) {
                 $details = [];
                 $catLower = strtolower($trx->category);
                 $receiptId = $trx->receipt_id;
@@ -2758,20 +3362,15 @@ class AuditController extends Controller
                 }
 
                 if ($catLower === 'refund_dp' && empty($details)) {
-                    // Try to find the original DP transaction
+                    // Try to find the original DP transaction (from pre-loaded batch maps)
                     $originalTrx = null;
                     if (isset($trx->parent_dp_id)) {
-                        $originalTrx = \App\Models\StockOut::with(['items.product', 'nonHpDetails.product'])->find($trx->parent_dp_id);
+                        $originalTrx = $parentDpMap->get($trx->parent_dp_id);
                     }
-                    
-                    if (!$originalTrx) {
-                        $originalTrx = \App\Models\StockOut::with(['items.product', 'nonHpDetails.product'])
-                            ->where('customer_name', $trx->customer_name)
-                            ->where('id', '!=', $trx->id)
-                            ->where('category', 'dp')
-                            ->where('created_at', '<=', $trx->created_at)
-                            ->latest()
-                            ->first();
+
+                    if (!$originalTrx && $trx->customer_name) {
+                        $originalTrx = ($dpByCustomerMap->get($trx->customer_name) ?? collect())
+                            ->first(fn($c) => $c->id !== $trx->id && $c->created_at <= $trx->created_at);
                     }
 
                     $distName = '-';
@@ -2829,14 +3428,11 @@ class AuditController extends Controller
                 }
 
                 if ($catLower === 'balancing' && empty($details)) {
-                    // Try to find the original transaction for this customer
-                    $originalTrx = \App\Models\StockOut::with(['items.product'])
-                        ->where('customer_name', $trx->customer_name)
-                        ->where('id', '!=', $trx->id)
-                        ->where('created_at', '<=', $trx->created_at)
-                        ->whereNotIn('category', ['balancing', 'refund', 'cancel_penjualan', 'angkat_barang'])
-                        ->latest()
-                        ->first();
+                    // Try to find the original transaction for this customer (from pre-loaded batch map)
+                    $originalTrx = $trx->customer_name
+                        ? ($balancingOrigMap->get($trx->customer_name) ?? collect())
+                            ->first(fn($c) => $c->id !== $trx->id && $c->created_at <= $trx->created_at)
+                        : null;
 
                     $distName = '-';
                     $imei = '-';
