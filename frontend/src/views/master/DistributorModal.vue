@@ -14,8 +14,29 @@ const emit = defineEmits(['close', 'saved']);
 const toast = useToast();
 const isLoading = ref(false);
 
+const reportCategoryOptions = [
+    { value: 'hp', label: 'HP (Unit Reguler)' },
+    { value: 'apple_lux', label: 'Apple Luxury' },
+    { value: 'accessories', label: 'Accessories' },
+    { value: 'apply', label: 'Apply' },
+    { value: 'debs', label: 'Debs' },
+    { value: 'arcis', label: 'Arcis' },
+    { value: 'dokter_pstore', label: 'Dokter Pstore' },
+    { value: 'laptop', label: 'Laptop' },
+    { value: 'tv', label: 'TV' },
+    { value: 'sim_card', label: 'Sim Card' },
+    { value: 'jaringan', label: '4G / LTE (Jaringan)' },
+    { value: 'jasa', label: 'Jasa' },
+    { value: 'inventaris_toko', label: 'Inventaris Toko' },
+    { value: 'pspatu', label: 'Pspatu' },
+    { value: 'psshion', label: 'Psshion' },
+    { value: 'icloud', label: 'iCloud' },
+    { value: 'others', label: 'Lainnya' },
+];
+
 const form = ref({
     name: '',
+    report_category: 'hp',
     code: '',
     contact_person: '',
     phone: '',
@@ -56,6 +77,7 @@ watch(() => props.item, (newVal) => {
     if (newVal) {
         form.value = { 
             ...newVal, 
+            report_category: newVal.report_category || '',
             is_active: !!newVal.is_active,
             allowed_brands: (newVal.allowed_brands && Array.isArray(newVal.allowed_brands) && newVal.allowed_brands.length > 0) 
                 ? newVal.allowed_brands.map(id => Number(id)) 
@@ -64,6 +86,7 @@ watch(() => props.item, (newVal) => {
     } else {
         form.value = {
             name: '',
+            report_category: 'hp',
             code: '',
             contact_person: '',
             phone: '',
@@ -150,11 +173,11 @@ useEscapeKey(() => {
                 </button>
             </div>
 
-            <div class="p-6 space-y-4 max-h-[70vh] overflow-y-auto custom-scrollbar">
-                <div class="grid grid-cols-2 gap-4">
+            <div class="p-4 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto custom-scrollbar">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label class="label">Nama Distributor</label>
-                        <input v-model="form.name" class="input w-full" placeholder="PT. ABC Jaya" />
+                        <input v-model="form.name" class="input w-full" placeholder="PT. ABC Jaya / Blibli" />
                     </div>
                     <div>
                         <label class="label">Kode (Opsional)</label>
@@ -162,7 +185,20 @@ useEscapeKey(() => {
                     </div>
                 </div>
 
-                <div class="grid grid-cols-2 gap-4">
+                <div>
+                    <label class="label">Kategori Laporan</label>
+                    <select v-model="form.report_category" class="input w-full">
+                        <option value="">-- Otomatis / Default --</option>
+                        <option v-for="opt in reportCategoryOptions" :key="opt.value" :value="opt.value">
+                            {{ opt.label }}
+                        </option>
+                    </select>
+                    <p class="text-[11px] text-text-secondary mt-1">
+                        Menentukan pengelompokan omset &amp; stok distributor ini di Laporan Penjualan (mis. Blibli → Apple Luxury).
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label class="label">Contact Person</label>
                         <div class="relative">

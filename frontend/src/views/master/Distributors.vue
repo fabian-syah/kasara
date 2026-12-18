@@ -22,6 +22,26 @@ const searchQuery = ref('');
 const showModal = ref(false);
 const selectedItem = ref(null);
 
+const categoryLabelMap = {
+  hp: 'HP (Unit Reguler)',
+  apple_lux: 'Apple Luxury',
+  accessories: 'Accessories',
+  apply: 'Apply',
+  debs: 'Debs',
+  arcis: 'Arcis',
+  dokter_pstore: 'Dokter Pstore',
+  laptop: 'Laptop',
+  tv: 'TV',
+  sim_card: 'Sim Card',
+  jaringan: '4G / LTE',
+  jasa: 'Jasa',
+  inventaris_toko: 'Inventaris Toko',
+  pspatu: 'Pspatu',
+  psshion: 'Psshion',
+  icloud: 'iCloud',
+  others: 'Lainnya',
+};
+
 const fetchData = async () => {
   loading.value = true;
   try {
@@ -108,8 +128,14 @@ const handleSaved = () => {
         <div class="flex justify-between items-start mb-4">
           <div>
             <h3 class="font-bold text-white text-lg">{{ item.name }}</h3>
-            <span v-if="item.code" class="text-xs font-mono text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded">{{
-              item.code }}</span>
+            <div class="flex flex-wrap items-center gap-1.5 mt-1">
+              <span v-if="item.code" class="text-xs font-mono text-primary-400 bg-primary-500/10 px-1.5 py-0.5 rounded">{{
+                item.code }}</span>
+              <span v-if="item.report_category"
+                class="text-[11px] font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                {{ categoryLabelMap[item.report_category] || item.report_category }}
+              </span>
+            </div>
           </div>
           <div class="flex gap-1">
             <button @click="openEditModal(item)"
