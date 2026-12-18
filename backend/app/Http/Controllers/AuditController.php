@@ -1808,8 +1808,35 @@ class AuditController extends Controller
                         $stockReport = ['apple_lux' => 0, 'hp' => 0, 'accessories' => 0, 'apply' => 0, 'arcis' => 0, 'debs' => 0, 'dokter_pstore' => 0, 'jaringan' => 0, 'sim_card' => 0, 'laptop' => 0, 'tv' => 0, 'inventaris_toko' => 0, 'pspatu' => 0, 'psshion' => 0, 'icloud' => 0, 'others' => 0];
                         $rawStockDetails = ['hp' => [], 'apple_lux' => [], 'accessories' => [], 'apply' => [], 'arcis' => [], 'debs' => [], 'dokter_pstore' => [], 'laptop' => [], 'tv' => [], 'jaringan' => [], 'sim_card' => [], 'inventaris_toko' => [], 'pspatu' => [], 'psshion' => [], 'icloud' => [], 'others' => []];
 
-                        $getCategoryByItem = function ($did, $isHp = false, $name = '') {
+                        $distributorTotals = [];
+                        $recordDistributorTotal = function ($did, int $qty, float $amount) use (&$distributorTotals, $distributors) {
                             $did = (int) $did;
+                            if ($did <= 0) {
+                                return;
+                            }
+                            if (!isset($distributorTotals[$did])) {
+                                $dObj = $distributors->get($did);
+                                $distributorTotals[$did] = [
+                                    'distributor_id' => $did,
+                                    'name' => $dObj->name ?? "Distributor #{$did}",
+                                    'report_category' => $dObj->report_category ?? null,
+                                    'qty' => 0,
+                                    'omset' => 0.0,
+                                ];
+                            }
+                            $distributorTotals[$did]['qty'] += $qty;
+                            $distributorTotals[$did]['omset'] += $amount;
+                        };
+
+                        $getCategoryByItem = function ($did, $isHp = false, $name = '') use ($distributors) {
+                            $did = (int) $did;
+
+                            if ($did > 0) {
+                                $distObj = $distributors->get($did);
+                                if ($distObj && !empty($distObj->report_category)) {
+                                    return $distObj->report_category;
+                                }
+                            }
 
                             $idMap = [
                                 6 => 'apple_lux',      // Apple Luxury
@@ -2003,6 +2030,7 @@ class AuditController extends Controller
                                 if (!isset($mapRp[$itemCat]))
                                     $mapRp[$itemCat] = 0;
                                 $mapRp[$itemCat] += $price;
+                                $recordDistributorTotal($hp->distributor_id, 1, $price);
                                 $soldDetails[$itemCat][$hp->name ?? 'Unknown item'] = ($soldDetails[$itemCat][$hp->name ?? 'Unknown item'] ?? 0) + 1;
                             }
                         }
@@ -2136,6 +2164,7 @@ class AuditController extends Controller
                             float $itemDiscount
                         ) use (
                             $getCategoryByItem,
+                            $recordDistributorTotal,
                             &$map,
                             &$mapRp,
                             &$productTradeSelisih,
@@ -2178,6 +2207,7 @@ class AuditController extends Controller
                                 }
 
                                 $mapRp[$cat] += $totalItemPrice;
+                                $recordDistributorTotal($did, $qty, $totalItemPrice);
 
                                 $soldDetails[$cat][$productName !== '' ? $productName : 'Unknown non-hp'] = ($soldDetails[$cat][$productName !== '' ? $productName : 'Unknown non-hp'] ?? 0) + $qty;
                             }
@@ -2428,6 +2458,7 @@ class AuditController extends Controller
                             'omset_bersih' => $omsetBersih,
                             'dist_map' => $map,
                             'dist_map_rp' => $mapRp,
+                            'distributor_totals' => array_values($distributorTotals),
                             'stock_report' => $stockReport,
                             'stock_details' => $rawStockDetails,
                             'sold_details' => $soldDetails,

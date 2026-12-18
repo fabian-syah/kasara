@@ -52,6 +52,7 @@ class DistributorController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string',
+            'report_category' => ['nullable', 'string', Rule::in(Distributor::REPORT_CATEGORIES)],
             'code' => 'nullable|string|unique:distributors,code',
             'contact_person' => 'nullable|string',
             'phone' => 'nullable|string',
@@ -77,6 +78,7 @@ class DistributorController extends Controller
     {
         $validated = $request->validate([
             'name' => 'required|string',
+            'report_category' => ['nullable', 'string', Rule::in(Distributor::REPORT_CATEGORIES)],
             'code' => ['nullable', 'string', Rule::unique('distributors')->ignore($distributor->id)],
             'contact_person' => 'nullable|string',
             'phone' => 'nullable|string',
