@@ -109,19 +109,10 @@ class InventoryAccountController extends Controller
         $account = User::findOrFail($id);
 
         $unrestrictedRoles = ['super_admin', 'owner', 'admin_produk', 'analist'];
-        $userRole = strtolower($user->roles->first()->name ?? '');
+        $isUnrestricted = $user->hasAnyRole($unrestrictedRoles);
+        $isSamePlacement = $this->hasPlacementAccess($request, $user, $account);
 
-        // Check if user and account share the same placement
-        $isSamePlacement = false;
-        if ($account->branch_id && $account->branch_id == ($user->branch_id ?? $request->header('X-Branch-ID'))) {
-            $isSamePlacement = true;
-        } elseif ($account->online_shop_id && $account->online_shop_id == ($user->online_shop_id ?? $request->header('X-Online-Shop-ID'))) {
-            $isSamePlacement = true;
-        } elseif ($account->warehouse_id && $account->warehouse_id == ($user->warehouse_id ?? $request->header('X-Warehouse-ID'))) {
-            $isSamePlacement = true;
-        }
-
-        if ($account->created_by !== $user->id && $account->id !== $user->id && !in_array($userRole, $unrestrictedRoles) && !$isSamePlacement) {
+        if ($account->created_by !== $user->id && $account->id !== $user->id && !$isUnrestricted && !$isSamePlacement) {
             return response()->json(['message' => 'Unauthorized action. Hanya pembuat akun atau user di penempatan yang sama yang bisa mengedit.'], 403);
         }
 
@@ -356,14 +347,16 @@ class InventoryAccountController extends Controller
         return response()->json($inventoryUsers);
     }
 
-    public function destroyAccount($id)
+    public function destroyAccount(Request $request, $id)
     {
         /** @var \App\Models\User $user */
         $user = Auth::user();
         $account = User::findOrFail($id);
 
         $unrestrictedRoles = ['super_admin', 'owner', 'admin_produk', 'analist'];
-        if ($account->created_by !== $user->id && !$user->hasRole($unrestrictedRoles)) {
+        $isSamePlacement = $this->hasPlacementAccess($request, $user, $account);
+
+        if ($account->created_by !== $user->id && !$user->hasAnyRole($unrestrictedRoles) && !$isSamePlacement) {
             return response()->json(['message' => 'Unauthorized action.'], 403);
         }
 
@@ -379,6 +372,53 @@ class InventoryAccountController extends Controller
 
         $account->delete();
         return response()->json(['message' => 'Akun berhasil dihapus permanen.', 'status' => 'deleted']);
+    }
+
+    /**
+     * Check whether the acting user shares a placement (or accessible multi-placement) with the target CS account.
+     */
+    private function hasPlacementAccess(Request $request, User $user, User $account): bool
+    {
+        if ($account->branch_id) {
+            $branchIds = array_filter([
+                $user->branch_id ? (int) $user->branch_id : null,
+                $request->header('X-Branch-ID') ? (int) $request->header('X-Branch-ID') : null,
+            ]);
+            if (method_exists($user, 'getAccessibleBranchIds')) {
+                $branchIds = array_merge($branchIds, array_map('intval', $user->getAccessibleBranchIds()));
+            }
+            if (in_array((int) $account->branch_id, $branchIds, true)) {
+                return true;
+            }
+        }
+
+        if ($account->online_shop_id) {
+            $onlineShopIds = array_filter([
+                $user->online_shop_id ? (int) $user->online_shop_id : null,
+                $request->header('X-Online-Shop-ID') ? (int) $request->header('X-Online-Shop-ID') : null,
+            ]);
+            if (method_exists($user, 'getAccessibleOnlineShopIds')) {
+                $onlineShopIds = array_merge($onlineShopIds, array_map('intval', $user->getAccessibleOnlineShopIds()));
+            }
+            if (in_array((int) $account->online_shop_id, $onlineShopIds, true)) {
+                return true;
+            }
+        }
+
+        if ($account->warehouse_id) {
+            $warehouseIds = array_filter([
+                $user->warehouse_id ? (int) $user->warehouse_id : null,
+                $request->header('X-Warehouse-ID') ? (int) $request->header('X-Warehouse-ID') : null,
+            ]);
+            if (method_exists($user, 'getAccessibleWarehouseIds')) {
+                $warehouseIds = array_merge($warehouseIds, array_map('intval', $user->getAccessibleWarehouseIds()));
+            }
+            if (in_array((int) $account->warehouse_id, $warehouseIds, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
 
