@@ -1069,17 +1069,30 @@ const handlePresetChange = (item, detail, presetKey) => {
     }
 };
 
-const initEditableModal = () => {
+const initEditableModal = (preserveUnsaved = false) => {
     if (!profitRecords.value.daily_sales?.data) return;
     profitRecords.value.daily_sales.data.forEach(item => {
+        const prevModalMap = preserveUnsaved ? (editableModal[item.id] || {}) : {};
+        const prevPresetMap = preserveUnsaved ? (detailPresets[item.id] || {}) : {};
+        const prevNote = preserveUnsaved ? profitNotes.value[item.id] : undefined;
+
         editableModal[item.id] = {}
         detailPresets[item.id] = {}
-        profitNotes.value[item.id] = item.audit_notes || ''
+        profitNotes.value[item.id] = (preserveUnsaved && prevNote !== undefined && prevNote !== '')
+            ? prevNote
+            : (item.audit_notes || '')
+
         if (item.items) {
             item.items.forEach(detail => {
-                // Ketika belum diaudit, nilai modal di input dikosongkan (placeholder 0), profit 0
-                editableModal[item.id][detail.id] = detail.has_saved_modal ? Number(detail.harga_modal) : null
-                detailPresets[item.id][detail.id] = 'manual'
+                const hasUnsavedEdit = preserveUnsaved && !detail.has_saved_modal && prevModalMap[detail.id] != null;
+                editableModal[item.id][detail.id] = hasUnsavedEdit
+                    ? prevModalMap[detail.id]
+                    : (detail.has_saved_modal ? Number(detail.harga_modal) : null);
+
+                const hasUnsavedPreset = preserveUnsaved && !detail.has_saved_modal && prevPresetMap[detail.id] && prevPresetMap[detail.id] !== 'manual';
+                detailPresets[item.id][detail.id] = hasUnsavedPreset
+                    ? prevPresetMap[detail.id]
+                    : 'manual';
             })
         }
     })
@@ -1684,7 +1697,7 @@ const fetchData = async (page = 1, silent = false) => {
 
         const response = await axios.get('/audit/profit', { params })
         profitRecords.value = response.data
-        initEditableModal()
+        initEditableModal(silent)
     } catch (error) {
         console.error('Error fetching profit data:', error)
     } finally {
