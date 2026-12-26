@@ -191,6 +191,7 @@ class TvDashboardTest extends TestCase
 
         Schema::create('tv_devices', function (Blueprint $table) {
             $table->id();
+            $table->string('device_uuid', 64)->nullable()->unique();
             $table->string('name');
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->string('pairing_code', 12)->nullable()->unique();
@@ -198,6 +199,7 @@ class TvDashboardTest extends TestCase
             $table->string('token_hash', 64)->nullable()->unique();
             $table->boolean('is_revoked')->default(false);
             $table->string('app_version', 32)->nullable();
+            $table->string('platform', 20)->nullable();
             $table->string('current_page', 64)->nullable();
             $table->timestamp('online_since')->nullable();
             $table->timestamp('last_seen_at')->nullable();
@@ -635,5 +637,45 @@ class TvDashboardTest extends TestCase
 
         $this->assertSame(5, (int) $hourCrossDay);
         $this->assertSame(5, (int) $hourCrossMonth);
+    }
+
+    public function test_tv_auto_enroll_enforces_key_revocation_and_max_devices(): void
+    {
+        $this->createMinimalTvSchema();
+        config()->set('kasara.tv_enroll_key', 'secret-enroll-key-123');
+        config()->set('kasara.tv_max_devices', 1);
+
+        // 1. Wrong enroll key -> 403
+        $this->postJson('/api/tv/enroll', [
+            'device_uuid' => 'dev-uuid-1',
+            'enroll_key' => 'wrong-key',
+            'platform' => 'flutter',
+        ])->assertStatus(403);
+
+        // 2. Valid enroll key -> 200 with read-only token
+        $res = $this->postJson('/api/tv/enroll', [
+            'device_uuid' => 'dev-uuid-1',
+            'enroll_key' => 'secret-enroll-key-123',
+            'platform' => 'flutter',
+            'app_version' => '1.0.0',
+        ])->assertOk()->assertJsonStructure(['device_id', 'token', 'heartbeat_interval_seconds']);
+
+        $token = $res->json('token');
+        $this->assertStringStartsWith('tv_', $token);
+
+        // 3. Second distinct device hits TV_MAX_DEVICES=1 -> 429
+        $this->postJson('/api/tv/enroll', [
+            'device_uuid' => 'dev-uuid-2',
+            'enroll_key' => 'secret-enroll-key-123',
+            'platform' => 'flutter',
+        ])->assertStatus(429);
+
+        // 4. Revoked device CANNOT re-enroll -> 403
+        TvDevice::where('device_uuid', 'dev-uuid-1')->update(['is_revoked' => true, 'token_hash' => null]);
+        $this->postJson('/api/tv/enroll', [
+            'device_uuid' => 'dev-uuid-1',
+            'enroll_key' => 'secret-enroll-key-123',
+            'platform' => 'flutter',
+        ])->assertStatus(403);
     }
 }

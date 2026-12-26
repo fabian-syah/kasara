@@ -14,11 +14,16 @@ import {
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip)
 
 const props = defineProps({
-  hourly: {
-    type: Array,
-    default: () => [],
-  },
+  hourly: { type: Array, default: () => [] },
+  chartMode: { type: String, default: 'hourly' }, // 'hourly' | 'daily'
+  isDark: { type: Boolean, default: false },
 })
+
+const chartTitle = computed(() =>
+  props.chartMode === 'daily'
+    ? 'Omset Per Tanggal'
+    : 'Omset Per Jam (05.00 – 04.59 WIB)'
+)
 
 const chartData = computed(() => ({
   labels: props.hourly.map((h) => h.hour),
@@ -26,13 +31,13 @@ const chartData = computed(() => ({
     {
       label: 'Omset',
       data: props.hourly.map((h) => Number(h.sales_omset || 0)),
-      borderColor: '#a3e635',
+      borderColor: props.isDark ? '#a3e635' : '#4d7c0f',
       backgroundColor: (ctx) => {
         const chart = ctx.chart
         const { ctx: c, chartArea } = chart
-        if (!chartArea) return 'rgba(163, 230, 53, 0.14)'
+        if (!chartArea) return 'rgba(163, 230, 53, 0.2)'
         const gradient = c.createLinearGradient(0, chartArea.top, 0, chartArea.bottom)
-        gradient.addColorStop(0, 'rgba(163, 230, 53, 0.28)')
+        gradient.addColorStop(0, props.isDark ? 'rgba(163, 230, 53, 0.28)' : 'rgba(132, 204, 22, 0.34)')
         gradient.addColorStop(1, 'rgba(163, 230, 53, 0.0)')
         return gradient
       },
@@ -41,23 +46,23 @@ const chartData = computed(() => ({
       tension: 0.35,
       pointRadius: 2.5,
       pointHoverRadius: 5,
-      pointBackgroundColor: '#a3e635',
-      pointBorderColor: '#0e110e',
+      pointBackgroundColor: props.isDark ? '#a3e635' : '#4d7c0f',
+      pointBorderColor: props.isDark ? '#0e110e' : '#ffffff',
     },
   ],
 }))
 
-const chartOptions = {
+const chartOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
-  animation: { duration: 400 },
+  animation: { duration: 350 },
   plugins: {
     legend: { display: false },
     tooltip: {
-      backgroundColor: '#171a17',
-      borderColor: '#3f463a',
+      backgroundColor: props.isDark ? '#171a17' : '#18181b',
+      borderColor: props.isDark ? '#3f463a' : '#27272a',
       borderWidth: 1,
-      titleColor: '#d4d4d8',
+      titleColor: '#e4e4e7',
       bodyColor: '#a3e635',
       callbacks: {
         label: (ctx) => 'Rp ' + Math.round(ctx.parsed.y || 0).toLocaleString('id-ID'),
@@ -66,14 +71,14 @@ const chartOptions = {
   },
   scales: {
     x: {
-      grid: { color: 'rgba(255,255,255,0.04)' },
-      ticks: { color: '#a1a1aa', font: { size: 12, weight: '600' }, maxRotation: 0 },
+      grid: { color: props.isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.05)' },
+      ticks: { color: props.isDark ? '#a1a1aa' : '#3f3f46', font: { size: 12, weight: '700' }, maxRotation: 0 },
     },
     y: {
-      grid: { color: 'rgba(255,255,255,0.06)' },
+      grid: { color: props.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.07)' },
       ticks: {
-        color: '#71717a',
-        font: { size: 11 },
+        color: props.isDark ? '#71717a' : '#52525b',
+        font: { size: 11, weight: '600' },
         callback: (val) => {
           if (val >= 1_000_000_000) return (val / 1_000_000_000).toFixed(1) + 'M'
           if (val >= 1_000_000) return Math.round(val / 1_000_000) + 'jt'
@@ -82,16 +87,22 @@ const chartOptions = {
       },
     },
   },
-}
+}))
 </script>
 
 <template>
-  <div class="flex h-full flex-col rounded-2xl border border-zinc-800 bg-[#141714] px-[clamp(0.75rem,1.2vw,1.25rem)] py-[clamp(0.5rem,0.9vw,1rem)]">
+  <div
+    class="flex h-full flex-col rounded-2xl border px-[clamp(0.75rem,1.2vw,1.25rem)] py-[clamp(0.5rem,0.9vw,1rem)] shadow-sm transition-colors"
+    :class="isDark ? 'border-zinc-800 bg-[#141714]' : 'border-zinc-300 bg-white'"
+  >
     <div class="mb-1 flex items-center justify-between">
-      <h2 class="text-[clamp(0.72rem,0.95vw,1.1rem)] font-bold uppercase tracking-[0.16em] text-zinc-400">
-        Omset Per Jam (05.00 – 04.59 WIB)
+      <h2
+        class="text-[clamp(0.72rem,0.95vw,1.1rem)] font-bold uppercase tracking-[0.16em]"
+        :class="isDark ? 'text-zinc-400' : 'text-zinc-700'"
+      >
+        {{ chartTitle }}
       </h2>
-      <span class="h-2 w-2 rounded-full bg-lime-400"></span>
+      <span class="h-2.5 w-2.5 rounded-full bg-lime-400"></span>
     </div>
     <div class="relative min-h-0 flex-1">
       <Line :data="chartData" :options="chartOptions" />

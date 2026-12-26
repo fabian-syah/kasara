@@ -6,9 +6,12 @@ use App\Models\TvDevice;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class TvDeviceController extends Controller
 {
+    private const AUTO_ENROLL_ROLES = ['super_admin', 'analist'];
+
     /**
      * GET /api/admin/tv-devices (super_admin only)
      */
@@ -20,15 +23,15 @@ class TvDeviceController extends Controller
             ->get()
             ->map(fn (TvDevice $d) => [
                 'id' => $d->id,
+                'device_uuid' => $d->device_uuid,
                 'name' => $d->name,
                 'branch' => $d->branch ? [
                     'id' => $d->branch->id,
                     'name' => $d->branch->name,
                 ] : null,
+                'platform' => $d->platform,
                 'status' => $d->isOnline() ? 'online' : 'offline',
                 'is_revoked' => $d->is_revoked,
-                'pairing_code' => $d->paired_at ? null : $d->pairing_code,
-                'pairing_expires_at' => $d->paired_at ? null : $d->pairing_expires_at?->toIso8601String(),
                 'online_since' => $d->isOnline() ? $d->online_since?->setTimezone('Asia/Jakarta')->toIso8601String() : null,
                 'last_seen_at' => $d->last_seen_at?->setTimezone('Asia/Jakarta')->toIso8601String(),
                 'app_version' => $d->app_version,
@@ -40,70 +43,125 @@ class TvDeviceController extends Controller
     }
 
     /**
-     * POST /api/admin/tv-devices (super_admin only)
-     * Creates a TV slot with a short-lived pairing code.
+     * PATCH /api/admin/tv-devices/{tvDevice} (super_admin only)
+     * Update TV display name and/or assigned branch.
      */
-    public function store(Request $request): JsonResponse
+    public function update(Request $request, TvDevice $tvDevice): JsonResponse
     {
         $validated = $request->validate([
-            'name' => 'required|string|max:100',
+            'name' => 'sometimes|required|string|max:100',
             'branch_id' => 'nullable|integer|exists:branches,id',
         ]);
 
-        $code = strtoupper(Str::random(6));
-        while (TvDevice::where('pairing_code', $code)->exists()) {
-            $code = strtoupper(Str::random(6));
-        }
-
-        $device = TvDevice::create([
-            'name' => $validated['name'],
-            'branch_id' => $validated['branch_id'] ?? null,
-            'pairing_code' => $code,
-            'pairing_expires_at' => now()->addMinutes(15),
-            'is_revoked' => false,
-            'paired_by' => $request->user()?->id,
-        ]);
+        $tvDevice->update($validated);
+        $tvDevice->load('branch:id,name');
 
         return response()->json([
-            'id' => $device->id,
-            'name' => $device->name,
-            'branch_id' => $device->branch_id,
-            'pairing_code' => $device->pairing_code,
-            'pairing_expires_at' => $device->pairing_expires_at?->toIso8601String(),
-        ], 201);
+            'id' => $tvDevice->id,
+            'name' => $tvDevice->name,
+            'branch' => $tvDevice->branch ? [
+                'id' => $tvDevice->branch->id,
+                'name' => $tvDevice->branch->name,
+            ] : null,
+        ]);
     }
 
     /**
-     * POST /api/tv/pair (public, rate-limited)
-     * Exchanges a valid pairing code for a read-only bearer token (shown once).
+     * POST /api/tv/enroll (public, rate-limited)
+     * Auto-enrolls a TV device without manual approval if:
+     * 1. Valid TV_ENROLL_KEY (for Flutter Android TV), OR
+     * 2. Valid Sanctum bearer token belonging to super_admin or analist (for Web /tv).
+     *
+     * Enforces TV_MAX_DEVICES (default 70) and permanently blocks revoked device_uuid.
      */
-    public function pair(Request $request): JsonResponse
+    public function enroll(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'pairing_code' => 'required|string|max:12',
+            'device_uuid' => 'required|string|max:64',
+            'enroll_key' => 'nullable|string|max:128',
+            'name' => 'nullable|string|max:100',
             'app_version' => 'nullable|string|max:32',
+            'platform' => 'nullable|string|in:flutter,web',
         ]);
 
-        $device = TvDevice::where('pairing_code', strtoupper(trim($validated['pairing_code'])))
-            ->where('is_revoked', false)
-            ->first();
+        $authorized = false;
+        $enrolledByUserId = null;
 
-        if (!$device || ($device->pairing_expires_at && $device->pairing_expires_at->isPast())) {
-            return response()->json(['message' => 'Kode pairing tidak valid atau sudah kedaluwarsa.'], 422);
+        // 1. Check TV_ENROLL_KEY (constant-time compare)
+        $configuredKey = (string) config('kasara.tv_enroll_key', '');
+        $providedKey = (string) ($validated['enroll_key'] ?? '');
+        if ($configuredKey !== '' && $providedKey !== '' && hash_equals($configuredKey, $providedKey)) {
+            $authorized = true;
+        }
+
+        // 2. Fallback: Sanctum bearer token of super_admin or analist (for web /tv)
+        if (!$authorized && ($bearer = $request->bearerToken())) {
+            $accessToken = PersonalAccessToken::findToken($bearer);
+            if ($accessToken && $accessToken->tokenable) {
+                $user = $accessToken->tokenable;
+                if (method_exists($user, 'hasAnyRole') && $user->hasAnyRole(self::AUTO_ENROLL_ROLES)) {
+                    $authorized = true;
+                    $enrolledByUserId = $user->id;
+                }
+            }
+        }
+
+        if (!$authorized) {
+            return response()->json([
+                'message' => 'Tidak diizinkan mendaftarkan TV. Login super_admin/analist atau gunakan TV_ENROLL_KEY yang valid.',
+            ], 403);
+        }
+
+        $uuid = trim($validated['device_uuid']);
+        $existing = TvDevice::where('device_uuid', $uuid)->first();
+
+        // Revoked TVs may NEVER re-enroll
+        if ($existing && $existing->is_revoked) {
+            return response()->json([
+                'message' => 'Perangkat TV ini telah dicabut dan tidak dapat mendaftar ulang.',
+            ], 403);
+        }
+
+        $maxDevices = max(1, (int) config('kasara.tv_max_devices', 70));
+        if (!$existing) {
+            $activeCount = TvDevice::where('is_revoked', false)->count();
+            if ($activeCount >= $maxDevices) {
+                return response()->json([
+                    'message' => "Batas maksimum perangkat TV ({$maxDevices}) telah tercapai.",
+                ], 429);
+            }
         }
 
         $plainToken = 'tv_' . Str::random(48);
         $now = now();
+        $platform = $validated['platform'] ?? ($enrolledByUserId ? 'web' : 'flutter');
+        $defaultName = strtoupper($platform) . ' TV ' . substr($uuid, 0, 6);
 
-        $device->update([
-            'token_hash' => hash('sha256', $plainToken),
-            'pairing_code' => null,
-            'pairing_expires_at' => null,
-            'paired_at' => $now,
-            'online_since' => $now,
-            'last_seen_at' => $now,
-            'app_version' => $validated['app_version'] ?? $device->app_version,
-        ]);
+        if ($existing) {
+            $existing->update([
+                'token_hash' => hash('sha256', $plainToken),
+                'app_version' => $validated['app_version'] ?? $existing->app_version,
+                'platform' => $platform,
+                'online_since' => $existing->isOnline() ? ($existing->online_since ?? $now) : $now,
+                'last_seen_at' => $now,
+                'paired_at' => $existing->paired_at ?? $now,
+            ]);
+            $device = $existing;
+        } else {
+            $device = TvDevice::create([
+                'device_uuid' => $uuid,
+                'name' => trim((string) ($validated['name'] ?? '')) ?: $defaultName,
+                'branch_id' => null,
+                'token_hash' => hash('sha256', $plainToken),
+                'is_revoked' => false,
+                'app_version' => $validated['app_version'] ?? null,
+                'platform' => $platform,
+                'online_since' => $now,
+                'last_seen_at' => $now,
+                'paired_at' => $now,
+                'paired_by' => $enrolledByUserId,
+            ]);
+        }
 
         return response()->json([
             'device_id' => $device->id,

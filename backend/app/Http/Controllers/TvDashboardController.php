@@ -14,11 +14,20 @@ class TvDashboardController extends Controller
     }
 
     /**
-     * GET /api/tv/dashboard?date=YYYY-MM-DD
-     * Returns main TV dashboard data (05:00-05:00 WIB) using sales_omset.
+     * GET /api/tv/dashboard?date=YYYY-MM-DD&period=today|current_month|previous_month
+     * Returns main TV dashboard data using sales_omset (strictly reporting_date).
      */
     public function index(Request $request): JsonResponse
     {
+        $period = (string) $request->query('period', 'today');
+        if (!in_array($period, ['today', 'current_month', 'previous_month'], true)) {
+            return response()->json(['message' => 'Parameter period harus today, current_month, atau previous_month.'], 422);
+        }
+
+        if ($period !== 'today') {
+            return response()->json($this->service->getDashboardForMonthPeriod($period));
+        }
+
         $date = $request->query('date');
         if ($date !== null && !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $date)) {
             return response()->json(['message' => 'Format date harus YYYY-MM-DD.'], 422);

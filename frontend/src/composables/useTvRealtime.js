@@ -4,8 +4,39 @@ import Echo from 'laravel-echo'
 import Pusher from 'pusher-js'
 
 const TOKEN_KEY = 'kasara_tv_device_token'
+const UUID_KEY = 'kasara_tv_device_uuid'
+const THEME_KEY = 'kasara_tv_theme'
 const CACHE_KEY_PREFIX = 'kasara_tv_cache_'
-const APP_VERSION = 'web-1.0.0'
+const APP_VERSION = 'web-1.1.0'
+
+export function getTvDeviceUuid() {
+  try {
+    let id = localStorage.getItem(UUID_KEY)
+    if (!id) {
+      id = (crypto?.randomUUID ? crypto.randomUUID() : `web-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`)
+      localStorage.setItem(UUID_KEY, id)
+    }
+    return id
+  } catch {
+    return `web-${Date.now()}`
+  }
+}
+
+export function getTvTheme() {
+  try {
+    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
+  } catch {
+    return 'light'
+  }
+}
+
+export function setTvTheme(theme) {
+  try {
+    localStorage.setItem(THEME_KEY, theme === 'dark' ? 'dark' : 'light')
+  } catch {
+    // ignore
+  }
+}
 
 export function getTvToken() {
   try {

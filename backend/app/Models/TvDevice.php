@@ -10,6 +10,7 @@ class TvDevice extends Model
     public const HEARTBEAT_TIMEOUT_SECONDS = 90;
 
     protected $fillable = [
+        'device_uuid',
         'name',
         'branch_id',
         'pairing_code',
@@ -17,6 +18,7 @@ class TvDevice extends Model
         'token_hash',
         'is_revoked',
         'app_version',
+        'platform',
         'current_page',
         'online_since',
         'last_seen_at',

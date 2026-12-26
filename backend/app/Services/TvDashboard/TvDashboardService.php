@@ -323,6 +323,8 @@ class TvDashboardService
         $totalUnits = array_sum(array_column($categories, 'units'));
 
         return [
+            'period' => 'today',
+            'chart_mode' => 'hourly',
             'business_date' => $date,
             'window' => [
                 'start_wib' => $startWib->toIso8601String(),
@@ -337,6 +339,184 @@ class TvDashboardService
             'podium' => array_values(array_filter([$top2, $top1, $top3])), // display order 2, 1, 3
             'top_3' => array_values(array_filter([$top1, $top2, $top3])),
             'hourly' => $hourly,
+            'categories' => $categories,
+            'best_sellers' => $bestSellers,
+            'ranking' => $rankedList,
+            'ranking_page_size' => self::RANKING_PAGE_SIZE,
+            'ranking_total_pages' => (int) max(1, ceil(count($rankedList) / self::RANKING_PAGE_SIZE)),
+            'generated_at' => now()->setTimezone(SalesCalculationService::TIMEZONE_WIB)->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Same sketch layout payload for current_month (Bulan Ini) or previous_month (Bulan Lalu).
+     * Trend series uses daily points (01..lastDay) instead of hourly buckets.
+     *
+     * @return array<string, mixed>
+     */
+    public function getDashboardForMonthPeriod(string $period): array
+    {
+        $logicalToday = Carbon::parse($this->calc->resolveBusinessDate(now()), SalesCalculationService::TIMEZONE_WIB);
+        $targetMonth = $period === 'previous_month'
+            ? $logicalToday->copy()->subMonthNoOverflow()
+            : $logicalToday->copy();
+
+        $startDate = $targetMonth->copy()->startOfMonth()->toDateString();
+        $endDate = $targetMonth->copy()->endOfMonth()->toDateString();
+        $daysInMonth = $targetMonth->daysInMonth;
+
+        // 1. Daily series from tv_hourly_summaries (single GROUP BY query)
+        $dailyRows = DB::table('tv_hourly_summaries')
+            ->whereBetween('business_date', [$startDate, $endDate])
+            ->select(
+                'business_date',
+                DB::raw('SUM(sales_omset) as sales_omset'),
+                DB::raw('SUM(omset_bersih) as omset_bersih'),
+                DB::raw('SUM(transaction_count) as transaction_count')
+            )
+            ->groupBy('business_date')
+            ->get()
+            ->keyBy('business_date');
+
+        $series = [];
+        $totalOmset = 0.0;
+        $totalOmsetBersih = 0.0;
+        $totalTransactions = 0;
+
+        for ($day = 1; $day <= $daysInMonth; $day++) {
+            $dStr = $targetMonth->copy()->day($day)->toDateString();
+            $row = $dailyRows->get($dStr);
+            $omset = $row ? (float) $row->sales_omset : 0.0;
+            $bersih = $row ? (float) $row->omset_bersih : 0.0;
+            $txCnt = $row ? (int) $row->transaction_count : 0;
+
+            $totalOmset += $omset;
+            $totalOmsetBersih += $bersih;
+            $totalTransactions += $txCnt;
+
+            $series[] = [
+                'hour' => str_pad((string) $day, 2, '0', STR_PAD_LEFT),
+                'date' => $dStr,
+                'sales_omset' => round($omset, 2),
+                'omset_bersih' => round($bersih, 2),
+            ];
+        }
+
+        // 2. Branch ranking across the month (single GROUP BY query)
+        $branchTotals = DB::table('tv_hourly_summaries')
+            ->whereBetween('business_date', [$startDate, $endDate])
+            ->where('location_type', 'branch')
+            ->select(
+                'location_id',
+                DB::raw('SUM(sales_omset) as sales_omset'),
+                DB::raw('SUM(omset_bersih) as omset_bersih'),
+                DB::raw('SUM(transaction_count) as transaction_count')
+            )
+            ->groupBy('location_id')
+            ->get()
+            ->keyBy('location_id');
+
+        $branches = DB::table('branches')->where('is_active', true)->select('id', 'name')->get();
+
+        $rankedList = $branches->map(function ($b) use ($branchTotals) {
+            $agg = $branchTotals->get($b->id);
+
+            return [
+                'id' => (int) $b->id,
+                'name' => $b->name,
+                'sales_omset' => $agg ? round((float) $agg->sales_omset, 2) : 0.0,
+                'omset_bersih' => $agg ? round((float) $agg->omset_bersih, 2) : 0.0,
+                'transaction_count' => $agg ? (int) $agg->transaction_count : 0,
+            ];
+        })->sortByDesc('sales_omset')->values()->map(function ($item, $idx) {
+            $item['rank'] = $idx + 1;
+            return $item;
+        })->all();
+
+        $top1 = $rankedList[0] ?? null;
+        $top2 = $rankedList[1] ?? null;
+        $top3 = $rankedList[2] ?? null;
+
+        // 3. Unit sold per category (donut) using reporting_date
+        $categories = DB::table('stock_outs')
+            ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
+            ->join('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
+            ->join('products', 'product_details.product_id', '=', 'products.id')
+            ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
+            ->whereNull('stock_outs.deleted_at')
+            ->where('products.type', 'hp')
+            ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate])
+            ->select(
+                DB::raw("CASE WHEN (LOWER(products.brand) LIKE '%iphone%' OR LOWER(products.brand) LIKE '%apple%') THEN 'iPhone' ELSE 'Android' END as brand_group"),
+                DB::raw("COALESCE(NULLIF(LOWER(product_details.condition), ''), 'new') as condition"),
+                DB::raw('COUNT(*) as units')
+            )
+            ->groupBy('brand_group', 'condition')
+            ->orderByDesc('units')
+            ->get()
+            ->map(function ($row) {
+                $condLabel = match ($row->condition) {
+                    'second' => 'SCD',
+                    'ex_ibox' => 'Ex iBox',
+                    default => 'New',
+                };
+
+                return [
+                    'label' => "{$row->brand_group} {$condLabel}",
+                    'brand_group' => $row->brand_group,
+                    'condition' => $row->condition,
+                    'units' => (int) $row->units,
+                ];
+            })->values()->all();
+
+        // 4. Best seller top 5 using reporting_date
+        $bestSellers = DB::table('stock_outs')
+            ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
+            ->join('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
+            ->join('products', 'product_details.product_id', '=', 'products.id')
+            ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
+            ->whereNull('stock_outs.deleted_at')
+            ->where('products.type', 'hp')
+            ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate])
+            ->select(
+                'products.name as product_name',
+                'product_details.storage',
+                'product_details.condition',
+                DB::raw('COUNT(*) as units')
+            )
+            ->groupBy('products.name', 'product_details.storage', 'product_details.condition')
+            ->orderByDesc('units')
+            ->limit(5)
+            ->get()
+            ->map(function ($row) {
+                $condShort = match (strtolower($row->condition ?? 'new')) {
+                    'second' => 'SCD',
+                    'ex_ibox' => 'Ex iBox',
+                    default => 'New',
+                };
+                $parts = array_filter([$row->product_name, $row->storage, $condShort]);
+
+                return [
+                    'name' => implode(' ', $parts),
+                    'units' => (int) $row->units,
+                ];
+            })->values()->all();
+
+        return [
+            'period' => $period,
+            'chart_mode' => 'daily',
+            'month' => $targetMonth->format('Y-m'),
+            'business_date' => $endDate,
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'metric' => 'sales_omset',
+            'total_omset' => round($totalOmset, 2),
+            'total_omset_bersih' => round($totalOmsetBersih, 2),
+            'total_transactions' => $totalTransactions,
+            'total_units' => array_sum(array_column($categories, 'units')),
+            'podium' => array_values(array_filter([$top2, $top1, $top3])),
+            'top_3' => array_values(array_filter([$top1, $top2, $top3])),
+            'hourly' => $series,
             'categories' => $categories,
             'best_sellers' => $bestSellers,
             'ranking' => $rankedList,

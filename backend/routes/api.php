@@ -895,13 +895,13 @@ Route::middleware('auth:sanctum')->group(function () {
     // TV Device Management & Monitoring (super_admin only)
     Route::middleware(['role:super_admin'])->prefix('admin/tv-devices')->group(function () {
         Route::get('/', [\App\Http\Controllers\TvDeviceController::class, 'index']);
-        Route::post('/', [\App\Http\Controllers\TvDeviceController::class, 'store']);
+        Route::patch('/{tvDevice}', [\App\Http\Controllers\TvDeviceController::class, 'update']);
         Route::post('/{tvDevice}/revoke', [\App\Http\Controllers\TvDeviceController::class, 'revoke']);
     });
 });
 
-// TV Pairing (public, rate-limited)
-Route::post('/tv/pair', [\App\Http\Controllers\TvDeviceController::class, 'pair'])->middleware('throttle:10,1');
+// TV Auto-Enrollment (public, rate-limited; requires TV_ENROLL_KEY or super_admin/analist token)
+Route::post('/tv/enroll', [\App\Http\Controllers\TvDeviceController::class, 'enroll'])->middleware('throttle:10,1');
 
 // TV Dashboard Read-Only API & Heartbeat (paired TV token OR Sanctum user token)
 Route::middleware(['tv.auth'])->prefix('tv')->group(function () {
