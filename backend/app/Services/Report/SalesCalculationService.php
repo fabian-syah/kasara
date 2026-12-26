@@ -82,6 +82,23 @@ class SalesCalculationService
     }
 
     /**
+     * Effective business date matching ReportController::getRankingReport:
+     * strictly uses reporting_date when present, falling back to (created_at WIB - 5h).
+     */
+    public function resolveEffectiveBusinessDate(?string $reportingDate, string|\DateTimeInterface|null $createdAt): ?string
+    {
+        if (!empty($reportingDate)) {
+            return substr(trim($reportingDate), 0, 10);
+        }
+
+        if ($createdAt !== null) {
+            return $this->resolveBusinessDate($createdAt);
+        }
+
+        return null;
+    }
+
+    /**
      * Resolve hour (0..23) in WIB (Asia/Jakarta).
      */
     public function resolveHourWib(string|\DateTimeInterface $timestamp): int

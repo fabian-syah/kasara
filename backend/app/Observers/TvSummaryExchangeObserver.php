@@ -64,15 +64,19 @@ class TvSummaryExchangeObserver
         try {
             $parents = DB::table('stock_outs')
                 ->where('receipt_id', $receiptId)
-                ->select('branch_id', 'created_at')
+                ->select('branch_id', 'reporting_date', 'created_at')
                 ->get();
 
             foreach ($parents as $parent) {
-                if (!$parent->created_at) {
+                $businessDate = $this->calc->resolveEffectiveBusinessDate(
+                    $parent->reporting_date,
+                    $parent->created_at
+                );
+                if (!$businessDate) {
                     continue;
                 }
                 RecomputeTvSummaryJob::dispatchSafe(
-                    $this->calc->resolveBusinessDate($parent->created_at),
+                    $businessDate,
                     $parent->branch_id ? (int) $parent->branch_id : null,
                     $reason
                 );

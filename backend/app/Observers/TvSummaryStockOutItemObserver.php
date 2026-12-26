@@ -53,15 +53,23 @@ class TvSummaryStockOutItemObserver
         try {
             $parent = DB::table('stock_outs')
                 ->where('id', $stockOutId)
-                ->select('branch_id', 'created_at')
+                ->select('branch_id', 'reporting_date', 'created_at')
                 ->first();
 
-            if (!$parent || !$parent->created_at) {
+            if (!$parent) {
+                return;
+            }
+
+            $businessDate = $this->calc->resolveEffectiveBusinessDate(
+                $parent->reporting_date,
+                $parent->created_at
+            );
+            if (!$businessDate) {
                 return;
             }
 
             RecomputeTvSummaryJob::dispatchSafe(
-                $this->calc->resolveBusinessDate($parent->created_at),
+                $businessDate,
                 $parent->branch_id ? (int) $parent->branch_id : null,
                 $reason
             );

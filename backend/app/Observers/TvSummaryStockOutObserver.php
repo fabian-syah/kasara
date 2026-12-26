@@ -13,6 +13,7 @@ class TvSummaryStockOutObserver
     private const TRACKED_FIELDS = [
         'branch_id',
         'online_shop_id',
+        'reporting_date',
         'created_at',
         'deleted_at',
         'category',
@@ -43,13 +44,17 @@ class TvSummaryStockOutObserver
             return;
         }
 
-        // If created_at or branch_id changed, recompute the OLD bucket first so stale totals clear out.
-        if ($stockOut->wasChanged(['created_at', 'branch_id'])) {
-            $oldCreatedAt = $stockOut->getOriginal('created_at');
+        // If reporting_date, created_at, or branch_id changed, recompute the OLD effective bucket
+        // as well so stale totals are cleared out.
+        if ($stockOut->wasChanged(['reporting_date', 'created_at', 'branch_id'])) {
+            $oldDate = $this->calc->resolveEffectiveBusinessDate(
+                $stockOut->getOriginal('reporting_date'),
+                $stockOut->getOriginal('created_at')
+            );
             $oldBranchId = $stockOut->getOriginal('branch_id');
-            if ($oldCreatedAt) {
+            if ($oldDate) {
                 $this->safeDispatch(
-                    $this->calc->resolveBusinessDate($oldCreatedAt),
+                    $oldDate,
                     $oldBranchId ? (int) $oldBranchId : null,
                     'moved_from'
                 );
@@ -71,12 +76,15 @@ class TvSummaryStockOutObserver
 
     private function dispatchForModel(StockOut $stockOut, string $reason): void
     {
-        if (!$stockOut->created_at) {
+        $businessDate = $this->calc->resolveEffectiveBusinessDate(
+            $stockOut->reporting_date,
+            $stockOut->created_at
+        );
+        if (!$businessDate) {
             return;
         }
 
         $branchId = $stockOut->branch_id ? (int) $stockOut->branch_id : null;
-        $businessDate = $this->calc->resolveBusinessDate($stockOut->created_at);
 
         $this->safeDispatch($businessDate, $branchId, $reason);
     }

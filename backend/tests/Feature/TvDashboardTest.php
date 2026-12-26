@@ -231,6 +231,7 @@ class TvDashboardTest extends TestCase
         Schema::create('stock_outs', function (Blueprint $table) {
             $table->id();
             $table->string('category')->nullable();
+            $table->date('reporting_date')->nullable();
             $table->timestamp('created_at')->nullable();
             $table->timestamp('deleted_at')->nullable();
         });
@@ -334,6 +335,7 @@ class TvDashboardTest extends TestCase
             'selling_price' => 10000000,
             'paid_amount' => 10000000,
             'branch_id' => 1,
+            'reporting_date' => '2026-12-26',
             'created_at' => '2026-12-26 10:00:00',
             'updated_at' => '2026-12-26 10:00:00',
             'deleted_at' => null,
@@ -346,9 +348,10 @@ class TvDashboardTest extends TestCase
         $service->recomputeBusinessDate('2026-12-26', 1);
         $this->assertSame(12500000.0, $this->sumSummary('2026-12-26', 1));
 
-        // 3. Move branch (1 -> 2) and business_date (2026-12-26 -> 2026-12-27)
+        // 3. Move branch (1 -> 2) and reporting_date (2026-12-26 -> 2026-12-27)
         DB::table('stock_outs')->where('id', 1)->update([
             'branch_id' => 2,
+            'reporting_date' => '2026-12-27',
             'created_at' => '2026-12-27 06:00:00',
         ]);
         $service->recomputeBusinessDate('2026-12-26', 1);
@@ -438,6 +441,7 @@ class TvDashboardTest extends TestCase
             $table->unsignedBigInteger('user_id')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('online_shop_id')->nullable();
+            $table->date('reporting_date')->nullable();
             $table->timestamp('created_at')->nullable();
             $table->timestamp('updated_at')->nullable();
             $table->timestamp('deleted_at')->nullable();
@@ -570,5 +574,66 @@ class TvDashboardTest extends TestCase
             return $job->businessDate === '2026-12-26' && $job->branchId === 2;
         })->count();
         $this->assertSame(1, $sameBucketCount);
+    }
+
+    public function test_backdated_balancing_cross_day_and_cross_month_matches_reporting_date(): void
+    {
+        $this->createLifecycleSchema();
+        $service = new TvDashboardService($this->calc);
+
+        DB::table('stock_outs')->insert([
+            // Cross-day backdated balancing: typed on 27 Dec 14:30, belongs to 26 Dec
+            [
+                'id' => 100,
+                'category' => 'balancing',
+                'sub_category' => 'balancing_penjualan_terlewat',
+                'selling_price' => 1500000,
+                'paid_amount' => 1500000,
+                'branch_id' => 1,
+                'reporting_date' => '2026-12-26',
+                'created_at' => '2026-12-27 14:30:00',
+                'updated_at' => '2026-12-27 14:30:00',
+                'deleted_at' => null,
+            ],
+            // Cross-month backdated balancing: typed on 3 Dec 10:00, belongs to 30 Nov
+            [
+                'id' => 101,
+                'category' => 'balancing',
+                'sub_category' => 'balancing_penjualan_terlewat',
+                'selling_price' => 2750000,
+                'paid_amount' => 2750000,
+                'branch_id' => 2,
+                'reporting_date' => '2026-11-30',
+                'created_at' => '2026-12-03 10:00:00',
+                'updated_at' => '2026-12-03 10:00:00',
+                'deleted_at' => null,
+            ],
+        ]);
+
+        // Recompute all relevant dates
+        $service->recomputeBusinessDate('2026-12-26', 1);
+        $service->recomputeBusinessDate('2026-12-27', 1);
+        $service->recomputeBusinessDate('2026-11-30', 2);
+        $service->recomputeBusinessDate('2026-12-03', 2);
+
+        // Must land strictly on reporting_date (NOT created_at)
+        $this->assertSame(1500000.0, $this->sumSummary('2026-12-26', 1));
+        $this->assertSame(0.0, $this->sumSummary('2026-12-27', 1));
+
+        $this->assertSame(2750000.0, $this->sumSummary('2026-11-30', 2));
+        $this->assertSame(0.0, $this->sumSummary('2026-12-03', 2));
+
+        // Backdated balancing rows are placed at hour 5 (start of business day)
+        $hourCrossDay = DB::table('tv_hourly_summaries')
+            ->where('business_date', '2026-12-26')
+            ->where('location_id', 1)
+            ->value('hour');
+        $hourCrossMonth = DB::table('tv_hourly_summaries')
+            ->where('business_date', '2026-11-30')
+            ->where('location_id', 2)
+            ->value('hour');
+
+        $this->assertSame(5, (int) $hourCrossDay);
+        $this->assertSame(5, (int) $hourCrossMonth);
     }
 }

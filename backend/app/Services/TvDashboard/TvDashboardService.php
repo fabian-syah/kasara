@@ -23,17 +23,13 @@ class TvDashboardService
      */
     public function recomputeBusinessDate(string $businessDate, ?int $branchId = null): int
     {
-        [$startWib, $endWib] = $this->calc->businessDateWindow($businessDate);
         $now = now();
 
         $query = DB::table('stock_outs')
             ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
             ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES_EXTENDED)
             ->whereNull('stock_outs.deleted_at')
-            ->whereBetween('stock_outs.created_at', [
-                $startWib->toDateTimeString(),
-                $endWib->toDateTimeString(),
-            ]);
+            ->where('stock_outs.reporting_date', $businessDate);
 
         if ($branchId !== null) {
             $query->whereRaw('COALESCE(stock_outs.branch_id, users.branch_id) = ?', [$branchId]);
@@ -54,6 +50,7 @@ class TvDashboardService
             'stock_outs.notes',
             'stock_outs.sales_account',
             'stock_outs.receipt_id',
+            'stock_outs.reporting_date',
             'stock_outs.created_at',
             DB::raw('COALESCE(stock_outs.branch_id, users.branch_id) as resolved_branch_id'),
             DB::raw('COALESCE(stock_outs.online_shop_id, users.online_shop_id) as resolved_online_shop_id')
@@ -91,7 +88,12 @@ class TvDashboardService
                     continue;
                 }
 
-                $hour = $this->calc->resolveHourWib($tx->created_at);
+                // If reporting_date differs from created_at's WIB business date (e.g. backdated balancing),
+                // place it at 05:00 WIB (start of business day) so it does not skew an unrelated hour.
+                $createdBusinessDate = $tx->created_at ? $this->calc->resolveBusinessDate($tx->created_at) : null;
+                $hour = ($createdBusinessDate === $businessDate && $tx->created_at)
+                    ? $this->calc->resolveHourWib($tx->created_at)
+                    : SalesCalculationService::BUSINESS_DAY_CUTOFF_HOUR;
                 $isBranch = !empty($tx->resolved_branch_id);
                 $locationType = $isBranch ? 'branch' : 'online_shop';
                 $locationId = $isBranch ? (int) $tx->resolved_branch_id : (int) ($tx->resolved_online_shop_id ?? 0);
@@ -253,7 +255,7 @@ class TvDashboardService
         $top2 = $rankedList[1] ?? null;
         $top3 = $rankedList[2] ?? null;
 
-        // 3. Unit sold per category (donut) — single GROUP BY query
+        // 3. Unit sold per category (donut) — single GROUP BY query using reporting_date
         $categories = DB::table('stock_outs')
             ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
             ->join('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
@@ -261,7 +263,7 @@ class TvDashboardService
             ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
             ->whereNull('stock_outs.deleted_at')
             ->where('products.type', 'hp')
-            ->whereBetween('stock_outs.created_at', [$startWib->toDateTimeString(), $endWib->toDateTimeString()])
+            ->where('stock_outs.reporting_date', $date)
             ->select(
                 DB::raw("CASE WHEN (LOWER(products.brand) LIKE '%iphone%' OR LOWER(products.brand) LIKE '%apple%') THEN 'iPhone' ELSE 'Android' END as brand_group"),
                 DB::raw("COALESCE(NULLIF(LOWER(product_details.condition), ''), 'new') as condition"),
@@ -285,7 +287,7 @@ class TvDashboardService
                 ];
             })->values()->all();
 
-        // 4. Best seller top 5 — single GROUP BY query
+        // 4. Best seller top 5 — single GROUP BY query using reporting_date
         $bestSellers = DB::table('stock_outs')
             ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
             ->join('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
@@ -293,7 +295,7 @@ class TvDashboardService
             ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
             ->whereNull('stock_outs.deleted_at')
             ->where('products.type', 'hp')
-            ->whereBetween('stock_outs.created_at', [$startWib->toDateTimeString(), $endWib->toDateTimeString()])
+            ->where('stock_outs.reporting_date', $date)
             ->select(
                 'products.name as product_name',
                 'product_details.storage',
@@ -363,7 +365,7 @@ class TvDashboardService
 
         $data = match ($menu) {
             'monthly_omset' => $this->buildMonthlyOmset($startDate, $endDate),
-            'best_product' => $this->buildBestProducts($startWib, $endWib),
+            'best_product' => $this->buildBestProducts($startDate, $endDate),
             'angkat_barang' => $this->buildAngkatBarangReport($startDate, $endDate),
             'branch_summary' => $this->buildBranchSummary($startDate, $endDate),
             default => [],
@@ -407,7 +409,7 @@ class TvDashboardService
         ];
     }
 
-    private function buildBestProducts(Carbon $startWib, Carbon $endWib): array
+    private function buildBestProducts(string $startDate, string $endDate): array
     {
         return DB::table('stock_outs')
             ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
@@ -416,7 +418,7 @@ class TvDashboardService
             ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
             ->whereNull('stock_outs.deleted_at')
             ->where('products.type', 'hp')
-            ->whereBetween('stock_outs.created_at', [$startWib->toDateTimeString(), $endWib->toDateTimeString()])
+            ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate])
             ->select(
                 'products.name as product_name',
                 'products.brand',
