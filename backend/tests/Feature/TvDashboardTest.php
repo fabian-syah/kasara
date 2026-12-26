@@ -2,11 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\RecomputeTvSummaryJob;
 use App\Models\TvDevice;
+use App\Observers\TvSummaryExchangeObserver;
+use App\Observers\TvSummaryStockOutItemObserver;
 use App\Services\Report\SalesCalculationService;
 use App\Services\TvDashboard\TvDashboardService;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -488,5 +493,62 @@ class TvDashboardTest extends TestCase
             ->where('location_type', 'branch')
             ->where('location_id', $branchId)
             ->sum('sales_omset');
+    }
+
+    public function test_exchange_and_item_observers_dispatch_recompute_job_for_affected_dates(): void
+    {
+        Queue::fake();
+        $this->createLifecycleSchema();
+
+        DB::table('stock_outs')->insert([
+            [
+                'id' => 10,
+                'category' => 'tukar_tambah',
+                'receipt_id' => 'TT-OLD',
+                'branch_id' => 1,
+                'created_at' => '2026-12-25 14:00:00',
+            ],
+            [
+                'id' => 11,
+                'category' => 'downgrade',
+                'receipt_id' => 'DG-NEW',
+                'branch_id' => 2,
+                'created_at' => '2026-12-26 11:00:00',
+            ],
+        ]);
+
+        // 1. Exchange observer: create & delete dispatch recompute for parent StockOut business_date + branch_id
+        $exchangeObserver = new TvSummaryExchangeObserver($this->calc);
+        $exchangeModel = new class extends Model {
+            protected $guarded = [];
+        };
+        $exchangeModel->setRawAttributes(['receipt_id' => 'TT-OLD', 'outgoing_price' => 12000000]);
+        $exchangeObserver->created($exchangeModel);
+
+        Queue::assertPushed(RecomputeTvSummaryJob::class, function (RecomputeTvSummaryJob $job) {
+            return $job->businessDate === '2026-12-25' && $job->branchId === 1;
+        });
+
+        // Move receipt_id from TT-OLD to DG-NEW -> must dispatch BOTH old and new dates
+        $exchangeModel->syncOriginal();
+        $exchangeModel->setAttribute('receipt_id', 'DG-NEW');
+        $exchangeModel->syncChanges();
+        $exchangeObserver->updated($exchangeModel);
+
+        Queue::assertPushed(RecomputeTvSummaryJob::class, function (RecomputeTvSummaryJob $job) {
+            return $job->businessDate === '2026-12-26' && $job->branchId === 2;
+        });
+
+        // 2. StockOutItem observer: create & delete dispatch recompute for parent StockOut
+        $itemObserver = new TvSummaryStockOutItemObserver($this->calc);
+        $itemModel = new class extends Model {
+            protected $guarded = [];
+        };
+        $itemModel->setRawAttributes(['stock_out_id' => 11]);
+        $itemObserver->created($itemModel);
+
+        Queue::assertPushed(RecomputeTvSummaryJob::class, function (RecomputeTvSummaryJob $job) {
+            return $job->businessDate === '2026-12-26' && $job->branchId === 2 && $job->reason === 'item_created';
+        });
     }
 }

@@ -92,5 +92,15 @@ class ServiceLayerProvider extends ServiceProvider
     public function boot(): void
     {
         \App\Models\StockOut::observe(\App\Observers\TvSummaryStockOutObserver::class);
+
+        if (class_exists(\App\Models\TukarTambah::class)) {
+            \App\Models\TukarTambah::observe(\App\Observers\TvSummaryExchangeObserver::class);
+        }
+        if (class_exists(\App\Models\Downgrade::class)) {
+            \App\Models\Downgrade::observe(\App\Observers\TvSummaryExchangeObserver::class);
+        }
+        if (class_exists(\App\Models\StockOutItem::class)) {
+            \App\Models\StockOutItem::observe(\App\Observers\TvSummaryStockOutItemObserver::class);
+        }
     }
 }
