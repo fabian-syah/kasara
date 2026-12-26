@@ -51,21 +51,21 @@ onUnmounted(() => {
 <template>
   <!-- Airport departures board (Nisa Nord): strictly 3 columns RANK | CABANG | OMSET, 20 rows no scroll -->
   <div
-    class="flex h-full flex-col rounded-2xl border px-[clamp(0.6rem,0.9vw,1rem)] py-[clamp(0.5rem,0.8vw,0.9rem)] shadow-sm transition-colors"
+    class="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border px-[clamp(0.5rem,0.85vw,1rem)] py-[clamp(0.4rem,0.75dvh,0.85rem)] shadow-sm transition-colors"
     :class="isDark ? 'border-zinc-800 bg-[#0b0d0b]' : 'border-zinc-300 bg-white'"
   >
     <div
-      class="mb-1.5 flex items-center justify-between gap-2 border-b pb-1.5"
+      class="mb-[clamp(0.2rem,0.45dvh,0.5rem)] flex shrink-0 items-center justify-between gap-2 border-b pb-[clamp(0.2rem,0.45dvh,0.5rem)]"
       :class="isDark ? 'border-zinc-800' : 'border-zinc-200'"
     >
       <h2
-        class="font-mono text-[clamp(0.72rem,0.95vw,1.1rem)] font-bold uppercase tracking-[0.18em]"
+        class="font-mono text-[clamp(0.66rem,1.4dvh,1.1rem)] font-bold uppercase tracking-[0.18em]"
         :class="isDark ? 'text-zinc-200' : 'text-zinc-900'"
       >
         All Ranking Cabang
       </h2>
       <span
-        class="rounded-md px-2 py-0.5 font-mono text-[clamp(0.62rem,0.78vw,0.9rem)] font-bold"
+        class="rounded-md px-2 py-0.5 font-mono text-[clamp(0.58rem,1.2dvh,0.9rem)] font-bold"
         :class="isDark ? 'bg-zinc-900 text-lime-400' : 'bg-lime-400 text-zinc-950'"
       >
         {{ currentPage + 1 }}/{{ totalPages }}
@@ -73,7 +73,7 @@ onUnmounted(() => {
     </div>
 
     <div
-      class="mb-1 grid grid-cols-[2.6rem_1fr_auto] gap-2 px-1 font-mono text-[clamp(0.58rem,0.72vw,0.82rem)] uppercase tracking-[0.16em]"
+      class="mb-[clamp(0.15rem,0.3dvh,0.35rem)] grid shrink-0 grid-cols-[2.4rem_1fr_auto] gap-2 px-1 font-mono text-[clamp(0.55rem,1.05dvh,0.82rem)] uppercase tracking-[0.16em]"
       :class="isDark ? 'text-zinc-500' : 'text-zinc-600'"
     >
       <span>Rank</span>
@@ -82,20 +82,20 @@ onUnmounted(() => {
     </div>
 
     <div
-      class="grid min-h-0 flex-1 grid-rows-[repeat(20,minmax(0,1fr))] gap-[2px]"
+      class="grid min-h-0 flex-1 grid-rows-[repeat(20,minmax(0,1fr))] gap-[2px] overflow-hidden"
       :class="{ 'flip-page': isFlipping }"
     >
       <div
         v-for="(row, i) in visibleRows"
         :key="row ? `r-${row.id}` : `empty-${currentPage}-${i}`"
-        class="grid grid-cols-[2.6rem_1fr_auto] items-center gap-2 overflow-hidden rounded border px-1.5 font-mono"
+        class="grid min-h-0 grid-cols-[2.4rem_1fr_auto] items-center gap-2 overflow-hidden rounded border px-1.5 font-mono"
         :class="[
           isDark ? 'bg-[#141714] border-zinc-900/90' : (i % 2 === 0 ? 'bg-zinc-50 border-zinc-200/80' : 'bg-white border-zinc-200/80'),
           row && row.rank <= 3 ? (isDark ? 'border-l-2 border-l-lime-400' : 'border-l-4 border-l-lime-500 bg-lime-50') : '',
         ]"
       >
         <span
-          class="font-bold tabular-nums text-[clamp(0.68rem,0.88vw,1.05rem)]"
+          class="font-bold tabular-nums leading-none text-[clamp(0.62rem,1.3dvh,1.02rem)]"
           :class="row && row.rank <= 3
             ? (isDark ? 'text-lime-400' : 'text-zinc-950')
             : (isDark ? 'text-zinc-500' : 'text-zinc-500')"
@@ -103,13 +103,13 @@ onUnmounted(() => {
           {{ row ? String(row.rank).padStart(2, '0') : '--' }}
         </span>
         <span
-          class="truncate font-semibold uppercase tracking-wide text-[clamp(0.66rem,0.85vw,1.02rem)]"
+          class="truncate font-semibold uppercase leading-none tracking-wide text-[clamp(0.6rem,1.26dvh,1rem)]"
           :class="isDark ? 'text-zinc-100' : 'text-zinc-900'"
         >
           {{ row ? row.name : '' }}
         </span>
         <span
-          class="text-right font-bold tabular-nums text-[clamp(0.66rem,0.85vw,1.02rem)]"
+          class="text-right font-bold tabular-nums leading-none text-[clamp(0.6rem,1.26dvh,1rem)]"
           :class="row && row.sales_omset > 0
             ? (row.rank <= 3 ? (isDark ? 'text-lime-400' : 'text-zinc-950') : (isDark ? 'text-zinc-200' : 'text-zinc-900'))
             : (isDark ? 'text-zinc-700' : 'text-zinc-300')"

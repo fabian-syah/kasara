@@ -98,15 +98,23 @@ const currentMenuPayload = computed(() => {
 const toggleTheme = () => {
   isDark.value = !isDark.value
   setTvTheme(isDark.value ? 'dark' : 'light')
-  flashKeyHint()
 }
 
-const flashKeyHint = () => {
+const flashKeyHint = (ms = 8000) => {
   showKeyHint.value = true
   if (hintTimer) clearTimeout(hintTimer)
   hintTimer = setTimeout(() => {
     showKeyHint.value = false
-  }, 4000)
+  }, ms)
+}
+
+const toggleKeyHint = () => {
+  if (showKeyHint.value) {
+    showKeyHint.value = false
+    if (hintTimer) clearTimeout(hintTimer)
+  } else {
+    flashKeyHint(8000)
+  }
 }
 
 const tryAutoEnroll = async () => {
@@ -230,7 +238,13 @@ const resetIdleTimer = () => {
 const handleKeyDown = (e) => {
   if (!enrolled.value) return
   resetIdleTimer()
-  flashKeyHint()
+
+  // Toggle remote hint overlay on 'H' or remote 'Menu' / 'ContextMenu'
+  if (e.key === 'h' || e.key === 'H' || e.key === 'ContextMenu' || e.key === 'Menu') {
+    e.preventDefault()
+    toggleKeyHint()
+    return
+  }
 
   // Keyboard shortcut 'D' to toggle Light / Dark mode
   if (e.key === 'd' || e.key === 'D') {
@@ -317,6 +331,7 @@ onMounted(async () => {
     await tryAutoEnroll()
   }
   if (enrolled.value) {
+    flashKeyHint(8000) // Show once on open for 8 seconds
     realtime.start()
     await refreshCurrent('initial')
   }
@@ -368,25 +383,25 @@ onUnmounted(() => {
     </div>
   </div>
 
-  <!-- Fullscreen 1080p/4K TV Dashboard (NO tab bar, NO scroll, default LIGHT, dark toggle via hold OK 2s / D) -->
+  <!-- Fullscreen 1080p/4K TV Dashboard (100dvh, NO tab bar, NO scroll, default LIGHT, dark toggle via hold OK 2s / D) -->
   <div
     v-else
-    class="relative flex h-screen w-screen flex-col overflow-hidden p-[clamp(0.6rem,1.1vw,1.25rem)] select-none transition-colors"
+    class="relative flex h-[100dvh] w-screen flex-col overflow-hidden p-[clamp(0.45rem,1dvh,1.1rem)] select-none transition-colors"
     :class="isDark ? 'bg-[#0d0f0d] text-zinc-100' : 'bg-[#f4f5f4] text-zinc-950'"
   >
     <!-- Minimal Header: ALWAYS-visible Period Title + Live/Offline + Clock -->
-    <header class="mb-[clamp(0.45rem,0.8vw,0.9rem)] flex items-center justify-between gap-4">
+    <header class="mb-[clamp(0.3rem,0.75dvh,0.8rem)] flex shrink-0 items-center justify-between gap-4">
       <div class="flex items-center gap-3">
-        <span class="h-3 w-3 rounded-full bg-lime-400"></span>
+        <span class="h-2.5 w-2.5 shrink-0 rounded-full bg-lime-400"></span>
         <span
-          class="font-black uppercase tracking-[0.14em] text-[clamp(0.8rem,1.08vw,1.3rem)]"
+          class="font-black uppercase tracking-[0.14em] text-[clamp(0.75rem,1.6dvh,1.35rem)] leading-none"
           :class="isDark ? 'text-zinc-100' : 'text-zinc-900'"
         >
           {{ periodTitle }}
         </span>
       </div>
 
-      <div class="flex items-center gap-3 font-mono text-[clamp(0.68rem,0.85vw,1rem)]">
+      <div class="flex items-center gap-3 font-mono text-[clamp(0.65rem,1.35dvh,1.05rem)] leading-none">
         <span
           class="inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-bold uppercase tracking-wider"
           :class="realtime.isOnline.value
@@ -406,33 +421,33 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <!-- Main View: UTAMA (100% Sketch Layout) -->
+    <!-- Main View: UTAMA (100% Sketch Layout, strict fractional rows inside min-h-0 flex-1) -->
     <main
       v-if="activeMenuKey === 'dashboard'"
-      class="grid min-h-0 flex-1 grid-cols-[minmax(0,2.15fr)_minmax(260px,1fr)] gap-[clamp(0.6rem,1.1vw,1.2rem)]"
+      class="grid min-h-0 flex-1 grid-cols-[minmax(0,2.15fr)_minmax(240px,1fr)] gap-[clamp(0.45rem,1dvh,1.1rem)] overflow-hidden"
     >
-      <div class="grid min-h-0 grid-rows-[16%_24%_27%_1fr] gap-[clamp(0.5rem,0.95vw,1rem)]">
+      <div class="grid min-h-0 grid-rows-[minmax(0,14fr)_minmax(0,21fr)_minmax(0,27fr)_minmax(0,38fr)] gap-[clamp(0.4rem,0.9dvh,0.95rem)] overflow-hidden">
         <!-- 1. Total Omset -->
         <div
-          class="flex items-center justify-between rounded-2xl border px-[clamp(0.9rem,1.8vw,2.2rem)] shadow-sm transition-colors"
+          class="flex min-h-0 items-center justify-between overflow-hidden rounded-2xl border px-[clamp(0.8rem,1.6vw,2.2rem)] shadow-sm transition-colors"
           :class="isDark ? 'border-lime-400/50 bg-[#151a14]' : 'border-lime-500 bg-lime-300'"
         >
-          <div>
+          <div class="min-w-0">
             <p
-              class="text-[clamp(0.68rem,0.95vw,1.1rem)] font-bold uppercase tracking-[0.18em]"
+              class="text-[clamp(0.65rem,1.5dvh,1.15rem)] font-bold uppercase tracking-[0.18em]"
               :class="isDark ? 'text-zinc-400' : 'text-zinc-900'"
             >
               Total Omset
             </p>
             <p
-              class="mt-0.5 text-[clamp(0.6rem,0.78vw,0.9rem)] font-semibold uppercase tracking-widest"
+              class="mt-0.5 text-[clamp(0.55rem,1.15dvh,0.9rem)] font-semibold uppercase tracking-widest"
               :class="isDark ? 'text-zinc-500' : 'text-zinc-800'"
             >
               {{ mainPeriod === 'today' ? 'Periode 05.00 – 05.00 WIB' : formatMonth(dashboard?.month) }}
             </p>
           </div>
           <p
-            class="font-black tabular-nums tracking-tight leading-none text-[clamp(1.7rem,3.6vw,4.5rem)]"
+            class="font-black tabular-nums tracking-tight leading-none text-[clamp(1.6rem,5.2dvh,4.5rem)]"
             :class="isDark ? 'text-lime-400' : 'text-zinc-950'"
           >
             {{ formatRupiah(dashboard?.total_omset) }}
@@ -440,17 +455,21 @@ onUnmounted(() => {
         </div>
 
         <!-- 2. Podium Top 3 (Order: 2 — 1 — 3) -->
-        <TvPodium :podium="dashboard?.podium || []" :is-dark="isDark" />
+        <div class="min-h-0 overflow-hidden">
+          <TvPodium :podium="dashboard?.podium || []" :is-dark="isDark" />
+        </div>
 
         <!-- 3. Hourly / Daily Line Chart -->
-        <TvHourlyChart
-          :hourly="dashboard?.hourly || []"
-          :chart-mode="dashboard?.chart_mode || 'hourly'"
-          :is-dark="isDark"
-        />
+        <div class="min-h-0 overflow-hidden">
+          <TvHourlyChart
+            :hourly="dashboard?.hourly || []"
+            :chart-mode="dashboard?.chart_mode || 'hourly'"
+            :is-dark="isDark"
+          />
+        </div>
 
         <!-- 4. Bottom Row: Donut + Best Seller -->
-        <div class="grid min-h-0 grid-cols-2 gap-[clamp(0.5rem,0.95vw,1rem)]">
+        <div class="grid min-h-0 grid-cols-2 gap-[clamp(0.4rem,0.9dvh,0.95rem)] overflow-hidden">
           <TvCategoryDonut
             :categories="dashboard?.categories || []"
             :total-units="dashboard?.total_units || 0"
@@ -461,15 +480,17 @@ onUnmounted(() => {
       </div>
 
       <!-- RIGHT FULL-HEIGHT COLUMN: All Ranking Cabang (20 per page, airport flip) -->
-      <TvRankingBoard
-        :ranking="dashboard?.ranking || []"
-        :page-size="dashboard?.ranking_page_size || 20"
-        :is-dark="isDark"
-      />
+      <div class="min-h-0 overflow-hidden">
+        <TvRankingBoard
+          :ranking="dashboard?.ranking || []"
+          :page-size="dashboard?.ranking_page_size || 20"
+          :is-dark="isDark"
+        />
+      </div>
     </main>
 
     <!-- Secondary Menus (Bulan Ini / Bulan Lalu) -->
-    <main v-else class="min-h-0 flex-1">
+    <main v-else class="min-h-0 flex-1 overflow-hidden">
       <TvSecondaryMenu
         :menu="activeMenuKey"
         :period="secondaryPeriod"
@@ -479,25 +500,24 @@ onUnmounted(() => {
       />
     </main>
 
-    <!-- Remote Key Hint Overlay: ONLY visible briefly when a key is pressed -->
-    <transition name="fade">
-      <div
-        v-if="showKeyHint"
-        class="pointer-events-none fixed bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-5 rounded-full border border-zinc-700 bg-zinc-950/90 px-6 py-2.5 font-mono text-sm text-zinc-200 shadow-2xl backdrop-blur"
-      >
-        <span><strong class="text-lime-400">← / →</strong> Menu</span>
-        <span>
-          <strong class="text-lime-400">↑ / ↓</strong>
-          {{ activeMenuKey === 'dashboard' ? 'Hari Ini / Bulan Ini / Bulan Lalu' : 'Bulan Ini / Bulan Lalu' }}
-        </span>
-        <span><strong class="text-lime-400">OK</strong> Utama</span>
-        <span class="inline-flex items-center gap-1">
-          <Sun v-if="isDark" class="h-3.5 w-3.5 text-lime-400" />
-          <Moon v-else class="h-3.5 w-3.5 text-lime-400" />
-          <strong class="text-lime-400">Tahan OK 2d / D</strong> Tema
-        </span>
-      </div>
-    </transition>
+    <!-- Docked Non-Overlapping Key Hint Strip: shows ONCE on open (8s) or on H / Menu key -->
+    <footer
+      v-if="showKeyHint"
+      class="mt-[clamp(0.3rem,0.65dvh,0.6rem)] flex shrink-0 items-center justify-center gap-6 rounded-xl border border-zinc-700 bg-zinc-950 px-5 py-[clamp(0.25rem,0.6dvh,0.5rem)] font-mono text-[clamp(0.62rem,1.25dvh,0.95rem)] text-zinc-200"
+    >
+      <span><strong class="text-lime-400">← / →</strong> Menu</span>
+      <span>
+        <strong class="text-lime-400">↑ / ↓</strong>
+        {{ activeMenuKey === 'dashboard' ? 'Hari Ini / Bulan Ini / Bulan Lalu' : 'Bulan Ini / Bulan Lalu' }}
+      </span>
+      <span><strong class="text-lime-400">OK</strong> Utama</span>
+      <span class="inline-flex items-center gap-1">
+        <Sun v-if="isDark" class="h-3.5 w-3.5 text-lime-400" />
+        <Moon v-else class="h-3.5 w-3.5 text-lime-400" />
+        <strong class="text-lime-400">Tahan OK 2d / D</strong> Tema
+      </span>
+      <span><strong class="text-lime-400">Menu / H</strong> Sembunyikan</span>
+    </footer>
   </div>
 </template>
 

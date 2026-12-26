@@ -297,28 +297,20 @@ class TvDashboardService
             ->where('products.type', 'hp')
             ->where('stock_outs.reporting_date', $date)
             ->select(
+                'products.brand as brand_name',
                 'products.name as product_name',
                 'product_details.storage',
                 'product_details.condition',
                 DB::raw('COUNT(*) as units')
             )
-            ->groupBy('products.name', 'product_details.storage', 'product_details.condition')
+            ->groupBy('products.brand', 'products.name', 'product_details.storage', 'product_details.condition')
             ->orderByDesc('units')
             ->limit(5)
             ->get()
-            ->map(function ($row) {
-                $condShort = match (strtolower($row->condition ?? 'new')) {
-                    'second' => 'SCD',
-                    'ex_ibox' => 'Ex iBox',
-                    default => 'New',
-                };
-                $parts = array_filter([$row->product_name, $row->storage, $condShort]);
-
-                return [
-                    'name' => implode(' ', $parts),
-                    'units' => (int) $row->units,
-                ];
-            })->values()->all();
+            ->map(fn ($row) => [
+                'name' => $this->formatReadableProductName($row->brand_name, $row->product_name, $row->storage, $row->condition),
+                'units' => (int) $row->units,
+            ])->values()->all();
 
         $totalUnits = array_sum(array_column($categories, 'units'));
 
@@ -479,28 +471,20 @@ class TvDashboardService
             ->where('products.type', 'hp')
             ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate])
             ->select(
+                'products.brand as brand_name',
                 'products.name as product_name',
                 'product_details.storage',
                 'product_details.condition',
                 DB::raw('COUNT(*) as units')
             )
-            ->groupBy('products.name', 'product_details.storage', 'product_details.condition')
+            ->groupBy('products.brand', 'products.name', 'product_details.storage', 'product_details.condition')
             ->orderByDesc('units')
             ->limit(5)
             ->get()
-            ->map(function ($row) {
-                $condShort = match (strtolower($row->condition ?? 'new')) {
-                    'second' => 'SCD',
-                    'ex_ibox' => 'Ex iBox',
-                    default => 'New',
-                };
-                $parts = array_filter([$row->product_name, $row->storage, $condShort]);
-
-                return [
-                    'name' => implode(' ', $parts),
-                    'units' => (int) $row->units,
-                ];
-            })->values()->all();
+            ->map(fn ($row) => [
+                'name' => $this->formatReadableProductName($row->brand_name, $row->product_name, $row->storage, $row->condition),
+                'units' => (int) $row->units,
+            ])->values()->all();
 
         return [
             'period' => $period,
@@ -686,5 +670,29 @@ class TvDashboardService
             $item['rank'] = $idx + 1;
             return $item;
         })->all();
+    }
+
+    /**
+     * Format full readable product label strictly from DB brand/name/storage/condition.
+     * Example: brand="iPhone", name="13", storage="128 GB", condition="second" -> "iPhone 13 128GB Second"
+     */
+    private function formatReadableProductName(?string $brand, ?string $name, ?string $storage, ?string $condition): string
+    {
+        $brandClean = trim((string) ($brand ?? ''));
+        $nameClean = trim((string) ($name ?? ''));
+        $storageClean = $storage ? preg_replace('/\s+/', '', trim($storage)) : '';
+        $condLabel = match (strtolower(trim((string) ($condition ?? 'new')))) {
+            'second' => 'Second',
+            'ex_ibox' => 'Ex iBox',
+            'new' => 'New',
+            default => ucfirst(strtolower(trim((string) $condition))),
+        };
+
+        $fullName = $nameClean;
+        if ($brandClean !== '' && !str_starts_with(strtolower($nameClean), strtolower($brandClean))) {
+            $fullName = trim("{$brandClean} {$nameClean}");
+        }
+
+        return implode(' ', array_filter([$fullName, $storageClean, $condLabel]));
     }
 }

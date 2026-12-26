@@ -81,6 +81,8 @@ const barOptions = computed(() => ({
   scales: {
     x: { grid: { display: false }, ticks: { color: props.isDark ? '#a1a1aa' : '#3f3f46', font: { size: 12, weight: '700' } } },
     y: {
+      beginAtZero: true,
+      min: 0,
       grid: { color: props.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.07)' },
       ticks: {
         color: props.isDark ? '#71717a' : '#52525b',
