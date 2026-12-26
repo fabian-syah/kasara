@@ -539,16 +539,36 @@ class TvDashboardTest extends TestCase
             return $job->businessDate === '2026-12-26' && $job->branchId === 2;
         });
 
-        // 2. StockOutItem observer: create & delete dispatch recompute for parent StockOut
+        // 2. StockOutItem observer on a separate bucket (branch 3) verifies item_created dispatches
+        DB::table('stock_outs')->insert([
+            'id' => 12,
+            'category' => 'pos',
+            'receipt_id' => 'POS-ITEM',
+            'branch_id' => 3,
+            'created_at' => '2026-12-26 12:00:00',
+        ]);
+
         $itemObserver = new TvSummaryStockOutItemObserver($this->calc);
         $itemModel = new class extends Model {
             protected $guarded = [];
         };
-        $itemModel->setRawAttributes(['stock_out_id' => 11]);
+        $itemModel->setRawAttributes(['stock_out_id' => 12]);
         $itemObserver->created($itemModel);
 
         Queue::assertPushed(RecomputeTvSummaryJob::class, function (RecomputeTvSummaryJob $job) {
-            return $job->businessDate === '2026-12-26' && $job->branchId === 2 && $job->reason === 'item_created';
+            return $job->businessDate === '2026-12-26' && $job->branchId === 3 && $job->reason === 'item_created';
         });
+
+        // 3. ShouldBeUniqueUntilProcessing deduplicates a second queued job for the same (2026-12-26, branch 2)
+        $dupItemModel = new class extends Model {
+            protected $guarded = [];
+        };
+        $dupItemModel->setRawAttributes(['stock_out_id' => 11]);
+        $itemObserver->created($dupItemModel);
+
+        $sameBucketCount = Queue::pushed(RecomputeTvSummaryJob::class, function (RecomputeTvSummaryJob $job) {
+            return $job->businessDate === '2026-12-26' && $job->branchId === 2;
+        })->count();
+        $this->assertSame(1, $sameBucketCount);
     }
 }

@@ -24,7 +24,14 @@ class RecomputeTvSummaryJob implements ShouldQueue, ShouldBeUniqueUntilProcessin
      */
     public int $uniqueFor = 120;
 
-    public int $tries = 3;
+    public int $tries = 5;
+
+    /**
+     * Backoff seconds between retries when the bucket lock is busy.
+     *
+     * @var int[]
+     */
+    public array $backoff = [3, 5, 10, 15];
 
     public function __construct(
         public string $businessDate,
@@ -46,9 +53,9 @@ class RecomputeTvSummaryJob implements ShouldQueue, ShouldBeUniqueUntilProcessin
 
         $lock = Cache::lock($lockKey, 60);
         if (!$lock->get()) {
-            // Another worker is already recomputing this exact (business_date, branch_id);
-            // re-queue briefly so the latest committed state is still picked up.
-            $this->release(3);
+            // Another worker is recomputing this exact (business_date, branch_id);
+            // re-queue with backoff so the latest committed state is still recomputed.
+            $this->release(5);
             return;
         }
 
