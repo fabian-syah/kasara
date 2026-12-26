@@ -891,5 +891,22 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // WhatsApp GDrive Share (Livewire style)
     Route::match(['get', 'post'], '/receipts/{id}/share-wa', [\App\Http\Controllers\WhatsAppShareController::class, 'share']);
+
+    // TV Device Management & Monitoring (super_admin only)
+    Route::middleware(['role:super_admin'])->prefix('admin/tv-devices')->group(function () {
+        Route::get('/', [\App\Http\Controllers\TvDeviceController::class, 'index']);
+        Route::post('/', [\App\Http\Controllers\TvDeviceController::class, 'store']);
+        Route::post('/{tvDevice}/revoke', [\App\Http\Controllers\TvDeviceController::class, 'revoke']);
+    });
+});
+
+// TV Pairing (public, rate-limited)
+Route::post('/tv/pair', [\App\Http\Controllers\TvDeviceController::class, 'pair'])->middleware('throttle:10,1');
+
+// TV Dashboard Read-Only API & Heartbeat (paired TV token OR Sanctum user token)
+Route::middleware(['tv.auth'])->prefix('tv')->group(function () {
+    Route::get('/dashboard', [\App\Http\Controllers\TvDashboardController::class, 'index']);
+    Route::get('/menu/{menu}', [\App\Http\Controllers\TvDashboardController::class, 'menu']);
+    Route::post('/heartbeat', [\App\Http\Controllers\TvDeviceController::class, 'heartbeat']);
 });
 

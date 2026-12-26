@@ -61,3 +61,16 @@ Broadcast::channel('location.distributor.{id}', function ($user, $id) use ($isGl
     $allowed = array_map('intval', (array) ($user->getAccessibleDistributorIds() ?: []));
     return in_array((int) $id, $allowed, true);
 });
+
+// Presence channel for TV monitoring (super_admin only)
+Broadcast::channel('tv-monitoring', function ($user) {
+    if (!$user || !$user->hasRole('super_admin')) {
+        return false;
+    }
+
+    return [
+        'id' => $user->id,
+        'name' => $user->name,
+        'role' => 'super_admin',
+    ];
+});

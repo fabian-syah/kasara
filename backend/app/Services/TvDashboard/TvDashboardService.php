@@ -1,0 +1,508 @@
+<?php
+
+namespace App\Services\TvDashboard;
+
+use App\Models\TvHourlySummary;
+use App\Services\Report\SalesCalculationService;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+
+class TvDashboardService
+{
+    public const RANKING_PAGE_SIZE = 20;
+
+    public function __construct(
+        private readonly SalesCalculationService $calc
+    ) {
+    }
+
+    /**
+     * Idempotent recomputation of tv_hourly_summaries for one business_date (05:00 -> 05:00 WIB)
+     * and optionally one branch_id. Deletes existing summary rows and inserts freshly aggregated
+     * rows inside a DB transaction so edits, cancels, and retries never double count.
+     */
+    public function recomputeBusinessDate(string $businessDate, ?int $branchId = null): int
+    {
+        [$startWib, $endWib] = $this->calc->businessDateWindow($businessDate);
+        $now = now();
+
+        $query = DB::table('stock_outs')
+            ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
+            ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES_EXTENDED)
+            ->whereNull('stock_outs.deleted_at')
+            ->whereBetween('stock_outs.created_at', [
+                $startWib->toDateTimeString(),
+                $endWib->toDateTimeString(),
+            ]);
+
+        if ($branchId !== null) {
+            $query->whereRaw('COALESCE(stock_outs.branch_id, users.branch_id) = ?', [$branchId]);
+        }
+
+        $buckets = [];
+        $txCountedUnits = [];
+
+        $query->select(
+            'stock_outs.id',
+            'stock_outs.category',
+            'stock_outs.sub_category',
+            'stock_outs.selling_price',
+            'stock_outs.paid_amount',
+            'stock_outs.dp_amount',
+            'stock_outs.total_discount',
+            'stock_outs.split_payments',
+            'stock_outs.notes',
+            'stock_outs.sales_account',
+            'stock_outs.receipt_id',
+            'stock_outs.created_at',
+            DB::raw('COALESCE(stock_outs.branch_id, users.branch_id) as resolved_branch_id'),
+            DB::raw('COALESCE(stock_outs.online_shop_id, users.online_shop_id) as resolved_online_shop_id')
+        )->orderBy('stock_outs.id')->chunk(2000, function ($rows) use (&$buckets, &$txCountedUnits, $businessDate, $now) {
+            $receiptIds = $rows->pluck('receipt_id')->filter()->unique();
+            $stockOutIds = $rows->pluck('id')->all();
+
+            $ttData = $receiptIds->isEmpty()
+                ? collect()
+                : DB::table('tukar_tambahs')
+                    ->whereIn('receipt_id', $receiptIds)
+                    ->select('receipt_id', 'outgoing_price', 'incoming_cost_price')
+                    ->get()
+                    ->groupBy('receipt_id');
+
+            $dgData = $receiptIds->isEmpty()
+                ? collect()
+                : DB::table('downgrades')
+                    ->whereIn('receipt_id', $receiptIds)
+                    ->select('receipt_id', 'outgoing_price', 'incoming_cost_price')
+                    ->get()
+                    ->groupBy('receipt_id');
+
+            $hpUnitsByTx = empty($stockOutIds)
+                ? collect()
+                : DB::table('stock_out_items')
+                    ->whereIn('stock_out_id', $stockOutIds)
+                    ->select('stock_out_id', DB::raw('COUNT(*) as cnt'))
+                    ->groupBy('stock_out_id')
+                    ->pluck('cnt', 'stock_out_id');
+
+            foreach ($rows as $tx) {
+                $metrics = $this->calc->calculateTransactionMetrics($tx, $ttData, $dgData);
+                if ($metrics === null) {
+                    continue;
+                }
+
+                $hour = $this->calc->resolveHourWib($tx->created_at);
+                $isBranch = !empty($tx->resolved_branch_id);
+                $locationType = $isBranch ? 'branch' : 'online_shop';
+                $locationId = $isBranch ? (int) $tx->resolved_branch_id : (int) ($tx->resolved_online_shop_id ?? 0);
+
+                $key = "{$hour}|{$locationType}|{$locationId}";
+                if (!isset($buckets[$key])) {
+                    $buckets[$key] = [
+                        'business_date' => $businessDate,
+                        'hour' => $hour,
+                        'location_type' => $locationType,
+                        'location_id' => $locationId,
+                        'branch_id' => $isBranch ? $locationId : null,
+                        'online_shop_id' => $isBranch ? null : ($locationId > 0 ? $locationId : null),
+                        'sales_omset' => 0.0,
+                        'omset_bersih' => 0.0,
+                        'transaction_count' => 0,
+                        'unit_count' => 0,
+                        'dp_amount' => 0.0,
+                        'pelunasan_dp_amount' => 0.0,
+                        'refund_amount' => 0.0,
+                        'refund_count' => 0,
+                        'ab_amount' => 0.0,
+                        'ab_count' => 0,
+                        'computed_at' => $now,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
+                }
+
+                $buckets[$key]['sales_omset'] += $metrics['sales_omset'];
+                $buckets[$key]['omset_bersih'] += $metrics['omset_bersih'];
+
+                if ($metrics['is_transaction']) {
+                    $buckets[$key]['transaction_count']++;
+                    if (!isset($txCountedUnits[$tx->id])) {
+                        $buckets[$key]['unit_count'] += (int) ($hpUnitsByTx[$tx->id] ?? 0);
+                        $txCountedUnits[$tx->id] = true;
+                    }
+                }
+                if ($metrics['is_dp']) {
+                    $buckets[$key]['dp_amount'] += $metrics['sales_omset'];
+                }
+                if ($metrics['is_pelunasan_dp']) {
+                    $buckets[$key]['pelunasan_dp_amount'] += $metrics['sales_omset'];
+                }
+                if ($metrics['is_refund']) {
+                    $buckets[$key]['refund_count']++;
+                    $buckets[$key]['refund_amount'] += $metrics['refund_amount'];
+                }
+                if ($metrics['is_ab']) {
+                    $buckets[$key]['ab_count']++;
+                    $buckets[$key]['ab_amount'] += $metrics['ab_amount'];
+                }
+            }
+        });
+
+        return DB::transaction(function () use ($businessDate, $branchId, $buckets) {
+            $deleteQuery = TvHourlySummary::where('business_date', $businessDate);
+            if ($branchId !== null) {
+                $deleteQuery->where('location_type', 'branch')
+                    ->where('location_id', $branchId);
+            }
+            $deleteQuery->delete();
+
+            if (!empty($buckets)) {
+                $chunks = array_chunk(array_values($buckets), 500);
+                foreach ($chunks as $chunk) {
+                    DB::table('tv_hourly_summaries')->insert($chunk);
+                }
+            }
+
+            return count($buckets);
+        });
+    }
+
+    /**
+     * Main TV dashboard payload matching the approved sketch layout.
+     *
+     * @return array<string, mixed>
+     */
+    public function getDailyDashboard(?string $businessDate = null): array
+    {
+        $date = $businessDate ?: $this->calc->resolveBusinessDate(now());
+        [$startWib, $endWib] = $this->calc->businessDateWindow($date);
+
+        // 1. Hourly aggregation from summary table (single GROUP BY query)
+        $hourlyRows = DB::table('tv_hourly_summaries')
+            ->where('business_date', $date)
+            ->select(
+                'hour',
+                DB::raw('SUM(sales_omset) as sales_omset'),
+                DB::raw('SUM(omset_bersih) as omset_bersih'),
+                DB::raw('SUM(transaction_count) as transaction_count'),
+                DB::raw('SUM(unit_count) as unit_count')
+            )
+            ->groupBy('hour')
+            ->get()
+            ->keyBy('hour');
+
+        $hourly = [];
+        $totalOmset = 0.0;
+        $totalOmsetBersih = 0.0;
+        $totalTransactions = 0;
+
+        foreach ($this->calc->orderedHours() as $h) {
+            $row = $hourlyRows->get($h);
+            $omset = $row ? (float) $row->sales_omset : 0.0;
+            $bersih = $row ? (float) $row->omset_bersih : 0.0;
+            $txCnt = $row ? (int) $row->transaction_count : 0;
+
+            $totalOmset += $omset;
+            $totalOmsetBersih += $bersih;
+            $totalTransactions += $txCnt;
+
+            $hourly[] = [
+                'hour' => str_pad((string) $h, 2, '0', STR_PAD_LEFT),
+                'sales_omset' => round($omset, 2),
+                'omset_bersih' => round($bersih, 2),
+            ];
+        }
+
+        // 2. Branch ranking aggregation from summary table (single LEFT JOIN + GROUP BY)
+        $branchTotals = DB::table('tv_hourly_summaries')
+            ->where('business_date', $date)
+            ->where('location_type', 'branch')
+            ->select(
+                'location_id',
+                DB::raw('SUM(sales_omset) as sales_omset'),
+                DB::raw('SUM(omset_bersih) as omset_bersih'),
+                DB::raw('SUM(transaction_count) as transaction_count')
+            )
+            ->groupBy('location_id')
+            ->get()
+            ->keyBy('location_id');
+
+        $branches = DB::table('branches')
+            ->where('is_active', true)
+            ->select('id', 'name')
+            ->get();
+
+        $ranking = $branches->map(function ($b) use ($branchTotals) {
+            $agg = $branchTotals->get($b->id);
+
+            return [
+                'id' => (int) $b->id,
+                'name' => $b->name,
+                'sales_omset' => $agg ? round((float) $agg->sales_omset, 2) : 0.0,
+                'omset_bersih' => $agg ? round((float) $agg->omset_bersih, 2) : 0.0,
+                'transaction_count' => $agg ? (int) $agg->transaction_count : 0,
+            ];
+        })->sortByDesc('sales_omset')->values();
+
+        $rankedList = $ranking->map(function ($item, $idx) {
+            $item['rank'] = $idx + 1;
+            return $item;
+        })->values()->all();
+
+        $top1 = $rankedList[0] ?? null;
+        $top2 = $rankedList[1] ?? null;
+        $top3 = $rankedList[2] ?? null;
+
+        // 3. Unit sold per category (donut) — single GROUP BY query
+        $categories = DB::table('stock_outs')
+            ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
+            ->join('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
+            ->join('products', 'product_details.product_id', '=', 'products.id')
+            ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
+            ->whereNull('stock_outs.deleted_at')
+            ->where('products.type', 'hp')
+            ->whereBetween('stock_outs.created_at', [$startWib->toDateTimeString(), $endWib->toDateTimeString()])
+            ->select(
+                DB::raw("CASE WHEN (LOWER(products.brand) LIKE '%iphone%' OR LOWER(products.brand) LIKE '%apple%') THEN 'iPhone' ELSE 'Android' END as brand_group"),
+                DB::raw("COALESCE(NULLIF(LOWER(product_details.condition), ''), 'new') as condition"),
+                DB::raw('COUNT(*) as units')
+            )
+            ->groupBy('brand_group', 'condition')
+            ->orderByDesc('units')
+            ->get()
+            ->map(function ($row) {
+                $condLabel = match ($row->condition) {
+                    'second' => 'SCD',
+                    'ex_ibox' => 'Ex iBox',
+                    default => 'New',
+                };
+
+                return [
+                    'label' => "{$row->brand_group} {$condLabel}",
+                    'brand_group' => $row->brand_group,
+                    'condition' => $row->condition,
+                    'units' => (int) $row->units,
+                ];
+            })->values()->all();
+
+        // 4. Best seller top 5 — single GROUP BY query
+        $bestSellers = DB::table('stock_outs')
+            ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
+            ->join('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
+            ->join('products', 'product_details.product_id', '=', 'products.id')
+            ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
+            ->whereNull('stock_outs.deleted_at')
+            ->where('products.type', 'hp')
+            ->whereBetween('stock_outs.created_at', [$startWib->toDateTimeString(), $endWib->toDateTimeString()])
+            ->select(
+                'products.name as product_name',
+                'product_details.storage',
+                'product_details.condition',
+                DB::raw('COUNT(*) as units')
+            )
+            ->groupBy('products.name', 'product_details.storage', 'product_details.condition')
+            ->orderByDesc('units')
+            ->limit(5)
+            ->get()
+            ->map(function ($row) {
+                $condShort = match (strtolower($row->condition ?? 'new')) {
+                    'second' => 'SCD',
+                    'ex_ibox' => 'Ex iBox',
+                    default => 'New',
+                };
+                $parts = array_filter([$row->product_name, $row->storage, $condShort]);
+
+                return [
+                    'name' => implode(' ', $parts),
+                    'units' => (int) $row->units,
+                ];
+            })->values()->all();
+
+        $totalUnits = array_sum(array_column($categories, 'units'));
+
+        return [
+            'business_date' => $date,
+            'window' => [
+                'start_wib' => $startWib->toIso8601String(),
+                'end_wib' => $endWib->toIso8601String(),
+                'timezone' => SalesCalculationService::TIMEZONE_WIB,
+            ],
+            'metric' => 'sales_omset',
+            'total_omset' => round($totalOmset, 2),
+            'total_omset_bersih' => round($totalOmsetBersih, 2),
+            'total_transactions' => $totalTransactions,
+            'total_units' => $totalUnits,
+            'podium' => array_values(array_filter([$top2, $top1, $top3])), // display order 2, 1, 3
+            'top_3' => array_values(array_filter([$top1, $top2, $top3])),
+            'hourly' => $hourly,
+            'categories' => $categories,
+            'best_sellers' => $bestSellers,
+            'ranking' => $rankedList,
+            'ranking_page_size' => self::RANKING_PAGE_SIZE,
+            'ranking_total_pages' => (int) max(1, ceil(count($rankedList) / self::RANKING_PAGE_SIZE)),
+            'generated_at' => now()->setTimezone(SalesCalculationService::TIMEZONE_WIB)->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Secondary TV menu data for 'current' (bulan ini) or 'previous' (bulan lalu).
+     *
+     * @return array<string, mixed>
+     */
+    public function getMonthlyMenu(string $menu, string $period = 'current'): array
+    {
+        $logicalToday = Carbon::parse($this->calc->resolveBusinessDate(now()), SalesCalculationService::TIMEZONE_WIB);
+        $targetMonth = $period === 'previous'
+            ? $logicalToday->copy()->subMonthNoOverflow()
+            : $logicalToday->copy();
+
+        $startDate = $targetMonth->copy()->startOfMonth()->toDateString();
+        $endDate = $targetMonth->copy()->endOfMonth()->toDateString();
+        [$startWib] = $this->calc->businessDateWindow($startDate);
+        [, $endWib] = $this->calc->businessDateWindow($endDate);
+
+        $data = match ($menu) {
+            'monthly_omset' => $this->buildMonthlyOmset($startDate, $endDate),
+            'best_product' => $this->buildBestProducts($startWib, $endWib),
+            'angkat_barang' => $this->buildAngkatBarangReport($startDate, $endDate),
+            'branch_summary' => $this->buildBranchSummary($startDate, $endDate),
+            default => [],
+        };
+
+        return [
+            'menu' => $menu,
+            'period' => $period === 'previous' ? 'previous' : 'current',
+            'month' => $targetMonth->format('Y-m'),
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'data' => $data,
+            'generated_at' => now()->setTimezone(SalesCalculationService::TIMEZONE_WIB)->toIso8601String(),
+        ];
+    }
+
+    private function buildMonthlyOmset(string $startDate, string $endDate): array
+    {
+        $daily = DB::table('tv_hourly_summaries')
+            ->whereBetween('business_date', [$startDate, $endDate])
+            ->select(
+                'business_date',
+                DB::raw('SUM(sales_omset) as sales_omset'),
+                DB::raw('SUM(omset_bersih) as omset_bersih'),
+                DB::raw('SUM(transaction_count) as transaction_count')
+            )
+            ->groupBy('business_date')
+            ->orderBy('business_date')
+            ->get()
+            ->map(fn ($r) => [
+                'date' => $r->business_date,
+                'sales_omset' => round((float) $r->sales_omset, 2),
+                'omset_bersih' => round((float) $r->omset_bersih, 2),
+                'transaction_count' => (int) $r->transaction_count,
+            ])->values()->all();
+
+        return [
+            'total_omset' => round(array_sum(array_column($daily, 'sales_omset')), 2),
+            'total_omset_bersih' => round(array_sum(array_column($daily, 'omset_bersih')), 2),
+            'daily' => $daily,
+        ];
+    }
+
+    private function buildBestProducts(Carbon $startWib, Carbon $endWib): array
+    {
+        return DB::table('stock_outs')
+            ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
+            ->join('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
+            ->join('products', 'product_details.product_id', '=', 'products.id')
+            ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
+            ->whereNull('stock_outs.deleted_at')
+            ->where('products.type', 'hp')
+            ->whereBetween('stock_outs.created_at', [$startWib->toDateTimeString(), $endWib->toDateTimeString()])
+            ->select(
+                'products.name as product_name',
+                'products.brand',
+                'product_details.storage',
+                'product_details.condition',
+                DB::raw('COUNT(*) as units')
+            )
+            ->groupBy('products.name', 'products.brand', 'product_details.storage', 'product_details.condition')
+            ->orderByDesc('units')
+            ->limit(20)
+            ->get()
+            ->map(fn ($r, $idx) => [
+                'rank' => $idx + 1,
+                'name' => trim("{$r->product_name} {$r->storage}"),
+                'brand' => $r->brand,
+                'condition' => $r->condition,
+                'units' => (int) $r->units,
+            ])->values()->all();
+    }
+
+    private function buildAngkatBarangReport(string $startDate, string $endDate): array
+    {
+        $rows = DB::table('tv_hourly_summaries')
+            ->join('branches', 'tv_hourly_summaries.branch_id', '=', 'branches.id')
+            ->whereBetween('tv_hourly_summaries.business_date', [$startDate, $endDate])
+            ->where('tv_hourly_summaries.location_type', 'branch')
+            ->where('tv_hourly_summaries.ab_count', '>', 0)
+            ->select(
+                'branches.id',
+                'branches.name',
+                DB::raw('SUM(tv_hourly_summaries.ab_count) as ab_count'),
+                DB::raw('SUM(tv_hourly_summaries.ab_amount) as ab_amount')
+            )
+            ->groupBy('branches.id', 'branches.name')
+            ->orderByDesc('ab_amount')
+            ->get()
+            ->map(fn ($r) => [
+                'branch_id' => (int) $r->id,
+                'branch_name' => $r->name,
+                'ab_count' => (int) $r->ab_count,
+                'ab_amount' => round((float) $r->ab_amount, 2),
+            ])->values()->all();
+
+        return [
+            'total_count' => array_sum(array_column($rows, 'ab_count')),
+            'total_amount' => round(array_sum(array_column($rows, 'ab_amount')), 2),
+            'branches' => $rows,
+        ];
+    }
+
+    private function buildBranchSummary(string $startDate, string $endDate): array
+    {
+        $totals = DB::table('tv_hourly_summaries')
+            ->whereBetween('business_date', [$startDate, $endDate])
+            ->where('location_type', 'branch')
+            ->select(
+                'location_id',
+                DB::raw('SUM(sales_omset) as sales_omset'),
+                DB::raw('SUM(omset_bersih) as omset_bersih'),
+                DB::raw('SUM(transaction_count) as transaction_count'),
+                DB::raw('SUM(unit_count) as unit_count'),
+                DB::raw('SUM(refund_amount) as refund_amount'),
+                DB::raw('SUM(ab_amount) as ab_amount')
+            )
+            ->groupBy('location_id')
+            ->get()
+            ->keyBy('location_id');
+
+        $branches = DB::table('branches')->where('is_active', true)->select('id', 'name')->get();
+
+        return $branches->map(function ($b) use ($totals) {
+            $t = $totals->get($b->id);
+
+            return [
+                'id' => (int) $b->id,
+                'name' => $b->name,
+                'sales_omset' => $t ? round((float) $t->sales_omset, 2) : 0.0,
+                'omset_bersih' => $t ? round((float) $t->omset_bersih, 2) : 0.0,
+                'transaction_count' => $t ? (int) $t->transaction_count : 0,
+                'unit_count' => $t ? (int) $t->unit_count : 0,
+                'refund_amount' => $t ? round((float) $t->refund_amount, 2) : 0.0,
+                'ab_amount' => $t ? round((float) $t->ab_amount, 2) : 0.0,
+            ];
+        })->sortByDesc('sales_omset')->values()->map(function ($item, $idx) {
+            $item['rank'] = $idx + 1;
+            return $item;
+        })->all();
+    }
+}

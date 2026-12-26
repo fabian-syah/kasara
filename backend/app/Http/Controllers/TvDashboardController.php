@@ -1,0 +1,45 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\TvDashboard\TvDashboardService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class TvDashboardController extends Controller
+{
+    public function __construct(
+        private readonly TvDashboardService $service
+    ) {
+    }
+
+    /**
+     * GET /api/tv/dashboard?date=YYYY-MM-DD
+     * Returns main TV dashboard data (05:00-05:00 WIB) using sales_omset.
+     */
+    public function index(Request $request): JsonResponse
+    {
+        $date = $request->query('date');
+        if ($date !== null && !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $date)) {
+            return response()->json(['message' => 'Format date harus YYYY-MM-DD.'], 422);
+        }
+
+        return response()->json($this->service->getDailyDashboard($date ?: null));
+    }
+
+    /**
+     * GET /api/tv/menu/{menu}?period=current|previous
+     * Menus: monthly_omset, best_product, angkat_barang, branch_summary
+     */
+    public function menu(Request $request, string $menu): JsonResponse
+    {
+        $allowed = ['monthly_omset', 'best_product', 'angkat_barang', 'branch_summary'];
+        if (!in_array($menu, $allowed, true)) {
+            return response()->json(['message' => 'Menu TV tidak dikenal.'], 404);
+        }
+
+        $period = $request->query('period', 'current') === 'previous' ? 'previous' : 'current';
+
+        return response()->json($this->service->getMonthlyMenu($menu, $period));
+    }
+}

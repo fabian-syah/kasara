@@ -62,6 +62,19 @@ class ServiceLayerProvider extends ServiceProvider
             \App\Services\Report\ReportService::class
         );
 
+        $this->app->singleton(
+            \App\Services\Report\SalesCalculationService::class
+        );
+
+        $this->app->singleton(
+            \App\Services\TvDashboard\TvDashboardService::class,
+            function ($app) {
+                return new \App\Services\TvDashboard\TvDashboardService(
+                    $app->make(\App\Services\Report\SalesCalculationService::class)
+                );
+            }
+        );
+
         // Notification service
         $this->app->singleton(
             \App\Services\Notification\NotificationService::class

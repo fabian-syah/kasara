@@ -13,6 +13,7 @@ use App\Models\StockOutNonHpItem;
 use App\Models\InventoryLog;
 use App\Models\ExportLog;
 use App\Utils\SimpleXLSXGen;
+use App\Services\Report\SalesCalculationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -614,8 +615,9 @@ class ReportController extends Controller
             }
         }
 
-        $salesCategories = ['shopee', 'orderan_online', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'bundling', 'tukar_unit', 'tukar_tambah', 'downgrade', 'angkat_barang', 'brand_ambassador', 'event_/_sponsorship', 'event_sponsorship', 'pos', 'sale', 'SALE', 'POS', 'Sale', 'Pos', 'PENJUALAN_STORE', 'Penjualan_Store', 'pelunasan_dp', 'dp'];
-        $salesCategoriesExtended = array_merge($salesCategories, ['refund', 'balancing', 'refund_dp']);
+        $calc = app(SalesCalculationService::class);
+        $salesCategories = SalesCalculationService::SALES_CATEGORIES;
+        $salesCategoriesExtended = SalesCalculationService::SALES_CATEGORIES_EXTENDED;
 
         // 1. Get Payment Methods
         $paymentMethods = \App\Models\PaymentMethod::all();
@@ -1288,8 +1290,9 @@ class ReportController extends Controller
         }
 
         
-        $salesCategories = ['shopee', 'orderan_online', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'bundling', 'tukar_unit', 'tukar_tambah', 'downgrade', 'angkat_barang', 'brand_ambassador', 'event_/_sponsorship', 'event_sponsorship', 'pos', 'sale', 'SALE', 'POS', 'Sale', 'Pos', 'PENJUALAN_STORE', 'Penjualan_Store', 'pelunasan_dp', 'dp'];
-        $salesCategoriesExtended = array_merge($salesCategories, ['refund', 'balancing', 'refund_dp']);
+        $calc = app(SalesCalculationService::class);
+        $salesCategories = SalesCalculationService::SALES_CATEGORIES;
+        $salesCategoriesExtended = SalesCalculationService::SALES_CATEGORIES_EXTENDED;
 
         $baseQuery = DB::table('stock_outs')
             ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
@@ -1319,7 +1322,7 @@ class ReportController extends Controller
             'stock_outs.receipt_id',
             DB::raw('COALESCE(stock_outs.branch_id, users.branch_id) as branch_id'),
             DB::raw('COALESCE(stock_outs.online_shop_id, users.online_shop_id) as online_shop_id')
-        )->orderBy('stock_outs.id')->chunk(2000, function ($rawTransactions) use (&$aggregatedStats) {
+        )->orderBy('stock_outs.id')->chunk(2000, function ($rawTransactions) use (&$aggregatedStats, $calc) {
 
         $receiptIds = $rawTransactions->pluck('receipt_id')->filter()->unique();
 
@@ -1336,117 +1339,8 @@ class ReportController extends Controller
             ->groupBy('receipt_id');
 
         foreach ($rawTransactions as $tx) {
-            $cat = strtolower(str_replace(' ', '_', $tx->category ?? ''));
-            if ($cat === 'cancel_penjualan') continue;
-
-            $subCat = strtolower($tx->sub_category ?? '');
-            $notes = strtolower($tx->notes ?? '');
-            $sa = strtolower($tx->sales_account ?? '');
-
-            $saleType = 'ignored';
-            if ($cat === 'tukar_tambah') {
-                $saleType = 'tukar_tambah';
-            } elseif (in_array($cat, ['shopee', 'orderan_online', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'pos', 'sale', 'bundling', 'brand_ambassador', 'event_/_sponsorship', 'event_sponsorship', 'dp', 'pelunasan_dp'])) {
-                $saleType = 'base_sale';
-            } elseif (str_contains($notes, 'barang angkat') || str_contains($notes, 'angkat barang') || str_contains($notes, 'angkat_barang') || str_contains($sa, 'barang angkat') || str_contains($sa, 'angkat barang') || str_contains($sa, 'angkat_barang') || $cat === 'angkat_barang') {
-                $saleType = 'angkat_barang';
-            } elseif ($cat === 'downgrade' || str_contains($notes, 'downgrade') || str_contains($sa, 'downgrade')) {
-                $saleType = 'downgrade';
-            } elseif ($cat === 'refund' || str_contains($notes, 'refund') || str_contains($sa, 'refund')) {
-                $saleType = 'refund';
-            } elseif ($cat === 'balancing') {
-                $saleType = 'balancing';
-            } elseif ($cat === 'refund_dp' || str_contains($notes, 'refund dp') || str_contains($sa, 'refund dp')) {
-                $saleType = 'refund_dp';
-            }
-
-            $price = $cat === 'balancing' 
-                ? (float) ($tx->selling_price ?? 0) 
-                : (in_array($cat, ['dp', 'pelunasan_dp']) 
-                    ? max(0, abs((float) ($tx->paid_amount ?? 0))) 
-                    : max(0, abs((float) ($tx->selling_price ?? 0))));
-
-            $spTotal = 0;
-            if ($tx->split_payments) {
-                $sData = is_string($tx->split_payments) ? json_decode($tx->split_payments, true) : $tx->split_payments;
-                if (is_array($sData)) {
-                    foreach ($sData as $sp) {
-                        $amt = abs((float) ($sp['amount'] ?? 0));
-                        if ($cat === 'balancing' && $price < 0) {
-                            $amt = -$amt;
-                        }
-                        $spTotal += $amt;
-                    }
-                }
-            }
-            
-            // USER RULE: Omset strictly follows actual received payments (spTotal) over database selling_price.
-            // If spTotal exceeds price, it means there is kembalian (change), so we cap it to price.
-            $effectivePrice = ($spTotal > 0 && $cat !== 'balancing') ? min($spTotal, $price) : $price;
-
-            $txOmset = 0;
-            $txOmsetBersih = 0;
-            $isTransaction = false;
-            $isDp = false;
-            $isPelunasanDp = false;
-            $isBalancingPenjualan = false;
-            $isBalancingPembayaran = false;
-            $isRefund = false;
-            $isAb = false;
-            $refundAmt = 0;
-            $abAmt = 0;
-
-            if ($saleType === 'base_sale' || $saleType === 'balancing') {
-                $txOmset = $effectivePrice;
-                $txOmsetBersih = $effectivePrice;
-                $isTransaction = true;
-                if ($cat === 'dp') {
-                    $isDp = true;
-                } elseif ($cat === 'pelunasan_dp') {
-                    $isPelunasanDp = true;
-                } elseif ($subCat === 'balancing_penjualan_terlewat') {
-                    $isBalancingPenjualan = true;
-                } elseif ($subCat === 'balancing_metode_pembayaran') {
-                    $isBalancingPembayaran = true;
-                }
-            } elseif ($saleType === 'tukar_tambah') {
-                $tt = $ttData->get($tx->receipt_id);
-                $outPrice = $tt ? (float) $tt->sum('outgoing_price') : 0;
-                if ($outPrice <= 0) $outPrice = $effectivePrice;
-                $inPrice = $tt ? (float) $tt->sum('incoming_cost_price') : 0;
-
-                $txOmset = $outPrice;
-                $txOmsetBersih = $outPrice - $inPrice; // Match AuditController exact logic
-                $isTransaction = true;
-            } elseif ($saleType === 'downgrade') {
-                $dg = $dgData->get($tx->receipt_id);
-                $outDg = $dg ? (float) $dg->sum('outgoing_price') : 0;
-                $inDg = $dg ? (float) $dg->sum('incoming_cost_price') : 0;
-                
-                if ($outDg > 0 || $inDg > 0) {
-                    $txOmset = $outDg;
-                    $txOmsetBersih = $outDg - $inDg;
-                } else {
-                    $txOmset = 0;
-                    $txOmsetBersih = -$effectivePrice;
-                }
-                $isTransaction = true;
-            } elseif ($saleType === 'refund') {
-                $txOmset = 0;
-                $txOmsetBersih = -$effectivePrice;
-                $isRefund = true;
-                $refundAmt = $effectivePrice;
-            } elseif ($saleType === 'angkat_barang') {
-                $txOmset = 0;
-                $txOmsetBersih = -$effectivePrice;
-                $isAb = true;
-                $abAmt = $effectivePrice;
-            } elseif ($saleType === 'refund_dp') {
-                $txOmset = 0;
-                $txOmsetBersih = -$effectivePrice;
-                $isRefund = true;
-                $refundAmt = $effectivePrice;
-            }
+            $metrics = $calc->calculateTransactionMetrics($tx, $ttData, $dgData);
+            if ($metrics === null) continue;
 
             $locKey = ($tx->branch_id ? 'B_' . $tx->branch_id : 'O_' . $tx->online_shop_id);
             if (!isset($aggregatedStats[$locKey])) {
@@ -1468,23 +1362,23 @@ class ReportController extends Controller
                 ];
             }
 
-            $aggregatedStats[$locKey]['sales_omset'] += $txOmset;
-            $aggregatedStats[$locKey]['omset_bersih'] += $txOmsetBersih;
-            if ($isTransaction) $aggregatedStats[$locKey]['transaction_count']++;
-            if ($isDp) $aggregatedStats[$locKey]['dp_amount'] += $txOmset;
-            if ($isPelunasanDp) $aggregatedStats[$locKey]['pelunasan_dp_amount'] += $txOmset;
-            if ($isBalancingPenjualan) $aggregatedStats[$locKey]['balancing_penjualan_amount'] += $txOmset;
-            if ($isBalancingPembayaran) $aggregatedStats[$locKey]['balancing_pembayaran_amount'] += $txOmset;
-            if ($isRefund) {
+            $aggregatedStats[$locKey]['sales_omset'] += $metrics['sales_omset'];
+            $aggregatedStats[$locKey]['omset_bersih'] += $metrics['omset_bersih'];
+            if ($metrics['is_transaction']) $aggregatedStats[$locKey]['transaction_count']++;
+            if ($metrics['is_dp']) $aggregatedStats[$locKey]['dp_amount'] += $metrics['sales_omset'];
+            if ($metrics['is_pelunasan_dp']) $aggregatedStats[$locKey]['pelunasan_dp_amount'] += $metrics['sales_omset'];
+            if ($metrics['is_balancing_penjualan']) $aggregatedStats[$locKey]['balancing_penjualan_amount'] += $metrics['sales_omset'];
+            if ($metrics['is_balancing_pembayaran']) $aggregatedStats[$locKey]['balancing_pembayaran_amount'] += $metrics['sales_omset'];
+            if ($metrics['is_refund']) {
                 $aggregatedStats[$locKey]['refund_count']++;
-                $aggregatedStats[$locKey]['refund_amount'] += $refundAmt;
-                if ($saleType === 'refund_dp') {
-                    $aggregatedStats[$locKey]['refund_dp_amount'] += $refundAmt;
+                $aggregatedStats[$locKey]['refund_amount'] += $metrics['refund_amount'];
+                if ($metrics['is_refund_dp']) {
+                    $aggregatedStats[$locKey]['refund_dp_amount'] += $metrics['refund_amount'];
                 }
             }
-            if ($isAb) {
+            if ($metrics['is_ab']) {
                 $aggregatedStats[$locKey]['ab_count']++;
-                $aggregatedStats[$locKey]['ab_amount'] += $abAmt;
+                $aggregatedStats[$locKey]['ab_amount'] += $metrics['ab_amount'];
             }
         }
         });
