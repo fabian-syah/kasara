@@ -1,0 +1,164 @@
+import { ref, onUnmounted } from 'vue'
+import axios from 'axios'
+import Echo from 'laravel-echo'
+import Pusher from 'pusher-js'
+
+const TOKEN_KEY = 'kasara_tv_device_token'
+const CACHE_KEY_PREFIX = 'kasara_tv_cache_'
+const APP_VERSION = 'web-1.0.0'
+
+export function getTvToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+export function setTvToken(token) {
+  try {
+    if (token) {
+      localStorage.setItem(TOKEN_KEY, token)
+    } else {
+      localStorage.removeItem(TOKEN_KEY)
+    }
+  } catch {
+    // ignore storage errors on restricted TV browsers
+  }
+}
+
+export function saveTvCache(key, data) {
+  try {
+    localStorage.setItem(CACHE_KEY_PREFIX + key, JSON.stringify({ data, savedAt: new Date().toISOString() }))
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function loadTvCache(key) {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY_PREFIX + key)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+export function createTvClient() {
+  const baseURL = import.meta.env.VITE_API_BASE_URL || '/api'
+  const instance = axios.create({ baseURL, timeout: 15000 })
+  instance.interceptors.request.use((config) => {
+    const token = getTvToken()
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`
+    }
+    return config
+  })
+  return instance
+}
+
+export function useTvRealtime({ onUpdate, getCurrentPage }) {
+  const isOnline = ref(navigator.onLine)
+  const wsConnected = ref(false)
+  let echo = null
+  let backupTimer = null
+  let heartbeatTimer = null
+
+  const tvClient = createTvClient()
+
+  const handleBrowserOnline = () => {
+    isOnline.value = true
+    onUpdate?.('reconnect')
+  }
+  const handleBrowserOffline = () => {
+    isOnline.value = false
+    wsConnected.value = false
+  }
+
+  const sendHeartbeat = async () => {
+    if (!getTvToken()) return
+    try {
+      await tvClient.post('/tv/heartbeat', {
+        current_page: getCurrentPage?.() || 'dashboard',
+        app_version: APP_VERSION,
+      })
+      isOnline.value = true
+    } catch (err) {
+      if (err?.response?.status === 401 || err?.response?.status === 403) {
+        onUpdate?.('unauthorized')
+        return
+      }
+      isOnline.value = false
+    }
+  }
+
+  const start = () => {
+    window.addEventListener('online', handleBrowserOnline)
+    window.addEventListener('offline', handleBrowserOffline)
+
+    // Backup reload every 60 seconds regardless of WebSocket status
+    backupTimer = setInterval(() => {
+      onUpdate?.('interval_60s')
+    }, 60000)
+
+    // Heartbeat every 30 seconds
+    sendHeartbeat()
+    heartbeatTimer = setInterval(sendHeartbeat, 30000)
+
+    // Connect Reverb if enabled in env
+    if (import.meta.env.VITE_ENABLE_REVERB === 'true') {
+      try {
+        window.Pusher = Pusher
+        echo = new Echo({
+          broadcaster: 'reverb',
+          key: import.meta.env.VITE_REVERB_APP_KEY,
+          wsHost: import.meta.env.VITE_REVERB_HOST || window.location.hostname,
+          wsPort: Number(import.meta.env.VITE_REVERB_PORT || 8080),
+          wssPort: Number(import.meta.env.VITE_REVERB_PORT || 443),
+          forceTLS: (import.meta.env.VITE_REVERB_SCHEME || 'https') === 'https',
+          enabledTransports: ['ws', 'wss'],
+        })
+
+        echo.channel('tv-dashboard').listen('.tv.updated', () => {
+          isOnline.value = true
+          wsConnected.value = true
+          onUpdate?.('reverb')
+        })
+
+        const pusher = echo.connector?.pusher
+        if (pusher?.connection) {
+          pusher.connection.bind('connected', () => {
+            wsConnected.value = true
+            isOnline.value = true
+            onUpdate?.('ws_reconnect')
+          })
+          pusher.connection.bind('disconnected', () => {
+            wsConnected.value = false
+          })
+        }
+      } catch {
+        wsConnected.value = false
+      }
+    }
+  }
+
+  const stop = () => {
+    window.removeEventListener('online', handleBrowserOnline)
+    window.removeEventListener('offline', handleBrowserOffline)
+    if (backupTimer) clearInterval(backupTimer)
+    if (heartbeatTimer) clearInterval(heartbeatTimer)
+    if (echo) {
+      try {
+        echo.leave('tv-dashboard')
+        echo.disconnect()
+      } catch {
+        // ignore cleanup errors
+      }
+      echo = null
+    }
+  }
+
+  onUnmounted(stop)
+
+  return { isOnline, wsConnected, start, stop, sendHeartbeat, tvClient }
+}
