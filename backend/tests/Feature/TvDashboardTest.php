@@ -2,7 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\TvDevice;
 use App\Services\Report\SalesCalculationService;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class TvDashboardTest extends TestCase
@@ -139,5 +143,176 @@ class TvDashboardTest extends TestCase
             'receipt_id' => 'C1',
         ];
         $this->assertNull($this->calc->calculateTransactionMetrics($cancel, $empty, $empty));
+    }
+
+    public function test_dashboard_and_menu_endpoints_have_constant_query_count_without_n_plus_one(): void
+    {
+        $this->createMinimalTvSchema();
+
+        $token = 'tv_test_readonly_token';
+        TvDevice::create([
+            'name' => 'TV Test',
+            'token_hash' => hash('sha256', $token),
+            'is_revoked' => false,
+            'paired_at' => now(),
+        ]);
+
+        // Seed 5 branches + summary rows
+        $this->seedBranchesAndSummaries(1, 5, '2026-12-26');
+        $baselineCounts = $this->measureTvEndpointQueryCounts($token, '2026-12-26');
+
+        // Grow to 30 branches + summary rows (6x more branches)
+        $this->seedBranchesAndSummaries(6, 30, '2026-12-26');
+        $scaledCounts = $this->measureTvEndpointQueryCounts($token, '2026-12-26');
+
+        foreach ($baselineCounts as $endpoint => $count) {
+            $this->assertSame(
+                $count,
+                $scaledCounts[$endpoint],
+                "Query count grew for {$endpoint} when scaling from 5 to 30 branches (possible N+1)."
+            );
+        }
+    }
+
+    private function createMinimalTvSchema(): void
+    {
+        Schema::create('branches', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+
+        Schema::create('tv_devices', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->string('pairing_code', 12)->nullable()->unique();
+            $table->timestamp('pairing_expires_at')->nullable();
+            $table->string('token_hash', 64)->nullable()->unique();
+            $table->boolean('is_revoked')->default(false);
+            $table->string('app_version', 32)->nullable();
+            $table->string('current_page', 64)->nullable();
+            $table->timestamp('online_since')->nullable();
+            $table->timestamp('last_seen_at')->nullable();
+            $table->timestamp('paired_at')->nullable();
+            $table->unsignedBigInteger('paired_by')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('tv_hourly_summaries', function (Blueprint $table) {
+            $table->id();
+            $table->date('business_date');
+            $table->unsignedTinyInteger('hour');
+            $table->string('location_type', 20)->default('branch');
+            $table->unsignedBigInteger('location_id')->default(0);
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('online_shop_id')->nullable();
+            $table->decimal('sales_omset', 18, 2)->default(0);
+            $table->decimal('omset_bersih', 18, 2)->default(0);
+            $table->unsignedInteger('transaction_count')->default(0);
+            $table->unsignedInteger('unit_count')->default(0);
+            $table->decimal('dp_amount', 18, 2)->default(0);
+            $table->decimal('pelunasan_dp_amount', 18, 2)->default(0);
+            $table->decimal('refund_amount', 18, 2)->default(0);
+            $table->unsignedInteger('refund_count')->default(0);
+            $table->decimal('ab_amount', 18, 2)->default(0);
+            $table->unsignedInteger('ab_count')->default(0);
+            $table->timestamp('computed_at')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('stock_outs', function (Blueprint $table) {
+            $table->id();
+            $table->string('category')->nullable();
+            $table->timestamp('created_at')->nullable();
+            $table->timestamp('deleted_at')->nullable();
+        });
+
+        Schema::create('stock_out_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('stock_out_id');
+            $table->unsignedBigInteger('product_detail_id');
+        });
+
+        Schema::create('product_details', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('product_id');
+            $table->string('storage')->nullable();
+            $table->string('condition')->nullable();
+        });
+
+        Schema::create('products', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('brand')->nullable();
+            $table->string('type')->nullable();
+        });
+    }
+
+    private function seedBranchesAndSummaries(int $fromId, int $toId, string $date): void
+    {
+        $branches = [];
+        $summaries = [];
+        $now = now();
+
+        for ($i = $fromId; $i <= $toId; $i++) {
+            $branches[] = [
+                'id' => $i,
+                'name' => "Branch {$i}",
+                'is_active' => true,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+            $summaries[] = [
+                'business_date' => $date,
+                'hour' => 10,
+                'location_type' => 'branch',
+                'location_id' => $i,
+                'branch_id' => $i,
+                'online_shop_id' => null,
+                'sales_omset' => $i * 1000000,
+                'omset_bersih' => $i * 900000,
+                'transaction_count' => 1,
+                'unit_count' => 1,
+                'ab_count' => 1,
+                'ab_amount' => 100000,
+                'computed_at' => $now,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ];
+        }
+
+        DB::table('branches')->insert($branches);
+        DB::table('tv_hourly_summaries')->insert($summaries);
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private function measureTvEndpointQueryCounts(string $token, string $date): array
+    {
+        $endpoints = [
+            "/api/tv/dashboard?date={$date}",
+            '/api/tv/menu/monthly_omset?period=current',
+            '/api/tv/menu/best_product?period=current',
+            '/api/tv/menu/angkat_barang?period=current',
+            '/api/tv/menu/branch_summary?period=current',
+        ];
+
+        $counts = [];
+        foreach ($endpoints as $uri) {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+
+            $this->withHeader('Authorization', "Bearer {$token}")
+                ->getJson($uri)
+                ->assertOk();
+
+            $counts[$uri] = count(DB::getQueryLog());
+            DB::disableQueryLog();
+        }
+
+        return $counts;
     }
 }
