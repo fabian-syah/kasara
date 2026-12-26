@@ -73,7 +73,7 @@ onUnmounted(() => {
     </div>
 
     <div
-      class="mb-[clamp(0.15rem,0.3dvh,0.35rem)] grid shrink-0 grid-cols-[2.4rem_1fr_auto] gap-2 px-1 font-mono text-[clamp(0.55rem,1.05dvh,0.82rem)] uppercase tracking-[0.16em]"
+      class="mb-[clamp(0.15rem,0.3dvh,0.35rem)] grid shrink-0 grid-cols-[2.8rem_1fr_auto] gap-2 px-1 font-mono text-[clamp(0.58rem,1.1dvh,0.9rem)] uppercase tracking-[0.16em]"
       :class="isDark ? 'text-zinc-500' : 'text-zinc-600'"
     >
       <span>Rank</span>
@@ -88,14 +88,14 @@ onUnmounted(() => {
       <div
         v-for="(row, i) in visibleRows"
         :key="row ? `r-${row.id}` : `empty-${currentPage}-${i}`"
-        class="grid min-h-0 grid-cols-[2.4rem_1fr_auto] items-center gap-2 overflow-hidden rounded border px-1.5 font-mono"
+        class="grid min-h-0 grid-cols-[2.8rem_1fr_auto] items-center gap-2 overflow-hidden rounded border px-1.5 font-mono"
         :class="[
           isDark ? 'bg-[#141714] border-zinc-900/90' : (i % 2 === 0 ? 'bg-zinc-50 border-zinc-200/80' : 'bg-white border-zinc-200/80'),
           row && row.rank <= 3 ? (isDark ? 'border-l-2 border-l-lime-400' : 'border-l-4 border-l-lime-500 bg-lime-50') : '',
         ]"
       >
         <span
-          class="font-bold tabular-nums leading-none text-[clamp(0.62rem,1.3dvh,1.02rem)]"
+          class="font-black tabular-nums leading-none text-[clamp(0.75rem,1.85dvh,1.45rem)]"
           :class="row && row.rank <= 3
             ? (isDark ? 'text-lime-400' : 'text-zinc-950')
             : (isDark ? 'text-zinc-500' : 'text-zinc-500')"
@@ -103,13 +103,13 @@ onUnmounted(() => {
           {{ row ? String(row.rank).padStart(2, '0') : '--' }}
         </span>
         <span
-          class="truncate font-semibold uppercase leading-none tracking-wide text-[clamp(0.6rem,1.26dvh,1rem)]"
+          class="truncate font-bold uppercase leading-none tracking-wide text-[clamp(0.78rem,1.9dvh,1.5rem)]"
           :class="isDark ? 'text-zinc-100' : 'text-zinc-900'"
         >
           {{ row ? row.name : '' }}
         </span>
         <span
-          class="text-right font-bold tabular-nums leading-none text-[clamp(0.6rem,1.26dvh,1rem)]"
+          class="whitespace-nowrap text-right font-black tabular-nums leading-none text-[clamp(0.78rem,1.9dvh,1.5rem)]"
           :class="row && row.sales_omset > 0
             ? (row.rank <= 3 ? (isDark ? 'text-lime-400' : 'text-zinc-950') : (isDark ? 'text-zinc-200' : 'text-zinc-900'))
             : (isDark ? 'text-zinc-700' : 'text-zinc-300')"

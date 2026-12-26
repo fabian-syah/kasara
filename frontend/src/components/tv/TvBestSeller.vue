@@ -3,6 +3,13 @@ defineProps({
   items: { type: Array, default: () => [] },
   isDark: { type: Boolean, default: false },
 })
+
+const cleanLabel = (name) =>
+  String(name || '')
+    .replace(/\u2122|™/g, '')
+    .replace(/\biphone\b/gi, 'iPhone')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
 </script>
 
 <template>
@@ -49,7 +56,7 @@ defineProps({
             class="truncate font-semibold text-[clamp(0.66rem,1.42dvh,1.15rem)]"
             :class="isDark ? 'text-zinc-100' : 'text-zinc-900'"
           >
-            {{ item.name }}
+            {{ cleanLabel(item.name) }}
           </span>
         </div>
         <span

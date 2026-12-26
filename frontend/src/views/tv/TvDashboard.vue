@@ -426,7 +426,7 @@ onUnmounted(() => {
       v-if="activeMenuKey === 'dashboard'"
       class="grid min-h-0 flex-1 grid-cols-[minmax(0,2.15fr)_minmax(240px,1fr)] gap-[clamp(0.45rem,1dvh,1.1rem)] overflow-hidden"
     >
-      <div class="grid min-h-0 grid-rows-[minmax(0,14fr)_minmax(0,21fr)_minmax(0,27fr)_minmax(0,38fr)] gap-[clamp(0.4rem,0.9dvh,0.95rem)] overflow-hidden">
+      <div class="grid min-h-0 grid-rows-[minmax(0,14fr)_minmax(0,24fr)_minmax(0,26fr)_minmax(0,36fr)] gap-[clamp(0.4rem,0.9dvh,0.95rem)] overflow-hidden">
         <!-- 1. Total Omset -->
         <div
           class="flex min-h-0 items-center justify-between overflow-hidden rounded-2xl border px-[clamp(0.8rem,1.6vw,2.2rem)] shadow-sm transition-colors"
