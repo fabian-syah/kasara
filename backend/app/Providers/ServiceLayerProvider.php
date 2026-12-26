@@ -91,6 +91,6 @@ class ServiceLayerProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        \App\Models\StockOut::observe(\App\Observers\TvSummaryStockOutObserver::class);
     }
 }

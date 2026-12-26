@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\TvDevice;
 use App\Services\Report\SalesCalculationService;
+use App\Services\TvDashboard\TvDashboardService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -314,5 +315,178 @@ class TvDashboardTest extends TestCase
         }
 
         return $counts;
+    }
+
+    public function test_lifecycle_recompute_has_zero_diff_for_create_edit_move_cancel_and_delete(): void
+    {
+        $this->createLifecycleSchema();
+        $service = new TvDashboardService($this->calc);
+
+        // 1. New transaction on Branch 1, 2026-12-26 10:00 WIB
+        DB::table('stock_outs')->insert([
+            'id' => 1,
+            'category' => 'pos',
+            'selling_price' => 10000000,
+            'paid_amount' => 10000000,
+            'branch_id' => 1,
+            'created_at' => '2026-12-26 10:00:00',
+            'updated_at' => '2026-12-26 10:00:00',
+            'deleted_at' => null,
+        ]);
+        $service->recomputeBusinessDate('2026-12-26', 1);
+        $this->assertSame(10000000.0, $this->sumSummary('2026-12-26', 1));
+
+        // 2. Edit selling_price
+        DB::table('stock_outs')->where('id', 1)->update(['selling_price' => 12500000]);
+        $service->recomputeBusinessDate('2026-12-26', 1);
+        $this->assertSame(12500000.0, $this->sumSummary('2026-12-26', 1));
+
+        // 3. Move branch (1 -> 2) and business_date (2026-12-26 -> 2026-12-27)
+        DB::table('stock_outs')->where('id', 1)->update([
+            'branch_id' => 2,
+            'created_at' => '2026-12-27 06:00:00',
+        ]);
+        $service->recomputeBusinessDate('2026-12-26', 1);
+        $service->recomputeBusinessDate('2026-12-27', 2);
+        $this->assertSame(0.0, $this->sumSummary('2026-12-26', 1));
+        $this->assertSame(12500000.0, $this->sumSummary('2026-12-27', 2));
+
+        // 4. Cancel (category -> cancel_penjualan)
+        DB::table('stock_outs')->where('id', 1)->update(['category' => 'cancel_penjualan']);
+        $service->recomputeBusinessDate('2026-12-27', 2);
+        $this->assertSame(0.0, $this->sumSummary('2026-12-27', 2));
+
+        // 5. Restore to pos then soft-delete
+        DB::table('stock_outs')->where('id', 1)->update(['category' => 'pos', 'deleted_at' => null]);
+        $service->recomputeBusinessDate('2026-12-27', 2);
+        $this->assertSame(12500000.0, $this->sumSummary('2026-12-27', 2));
+
+        DB::table('stock_outs')->where('id', 1)->update(['deleted_at' => '2026-12-27 07:00:00']);
+        $service->recomputeBusinessDate('2026-12-27', 2);
+        $this->assertSame(0.0, $this->sumSummary('2026-12-27', 2));
+    }
+
+    public function test_ranking_calculation_matches_pre_refactor_inline_logic(): void
+    {
+        $ttData = collect([
+            'TT1' => collect([(object) ['outgoing_price' => 14000000, 'incoming_cost_price' => 8500000]]),
+        ]);
+        $dgData = collect([
+            'DG1' => collect([(object) ['outgoing_price' => 5000000, 'incoming_cost_price' => 7500000]]),
+        ]);
+
+        $fixtures = [
+            (object) ['category' => 'pos', 'sub_category' => null, 'selling_price' => 8000000, 'paid_amount' => 8000000, 'split_payments' => json_encode([['amount' => 7900000]]), 'notes' => null, 'sales_account' => null, 'receipt_id' => 'R1'],
+            (object) ['category' => 'dp', 'sub_category' => null, 'selling_price' => 15000000, 'paid_amount' => 3000000, 'split_payments' => null, 'notes' => null, 'sales_account' => null, 'receipt_id' => 'R2'],
+            (object) ['category' => 'pelunasan_dp', 'sub_category' => null, 'selling_price' => 15000000, 'paid_amount' => 12000000, 'split_payments' => null, 'notes' => null, 'sales_account' => null, 'receipt_id' => 'R3'],
+            (object) ['category' => 'tukar_tambah', 'sub_category' => null, 'selling_price' => 5500000, 'paid_amount' => 5500000, 'split_payments' => null, 'notes' => null, 'sales_account' => null, 'receipt_id' => 'TT1'],
+            (object) ['category' => 'downgrade', 'sub_category' => null, 'selling_price' => 2500000, 'paid_amount' => 0, 'split_payments' => null, 'notes' => null, 'sales_account' => null, 'receipt_id' => 'DG1'],
+            (object) ['category' => 'downgrade', 'sub_category' => null, 'selling_price' => 1500000, 'paid_amount' => 0, 'split_payments' => null, 'notes' => null, 'sales_account' => null, 'receipt_id' => 'DG_NONE'],
+            (object) ['category' => 'refund', 'sub_category' => null, 'selling_price' => 2000000, 'paid_amount' => 0, 'split_payments' => null, 'notes' => null, 'sales_account' => null, 'receipt_id' => 'R4'],
+            (object) ['category' => 'refund_dp', 'sub_category' => null, 'selling_price' => 500000, 'paid_amount' => 0, 'split_payments' => null, 'notes' => null, 'sales_account' => null, 'receipt_id' => 'R5'],
+            (object) ['category' => 'angkat_barang', 'sub_category' => null, 'selling_price' => 4000000, 'paid_amount' => 0, 'split_payments' => null, 'notes' => null, 'sales_account' => null, 'receipt_id' => 'R6'],
+            (object) ['category' => 'balancing', 'sub_category' => 'balancing_penjualan_terlewat', 'selling_price' => -250000, 'paid_amount' => 0, 'split_payments' => null, 'notes' => null, 'sales_account' => null, 'receipt_id' => 'R7'],
+        ];
+
+        $legacyTotalOmset = 0.0;
+        $legacyTotalBersih = 0.0;
+        $serviceTotalOmset = 0.0;
+        $serviceTotalBersih = 0.0;
+
+        foreach ($fixtures as $tx) {
+            // Expected values from the pre-refactor ReportController::getRankingReport rules
+            $m = $this->calc->calculateTransactionMetrics($tx, $ttData, $dgData);
+            $serviceTotalOmset += $m['sales_omset'];
+            $serviceTotalBersih += $m['omset_bersih'];
+        }
+
+        // Hand-verified pre-refactor totals:
+        // pos: 7,900,000 | dp: 3,000,000 | pelunasan_dp: 12,000,000 | tt: 14,000,000 | dg: 5,000,000 | balancing: -250,000
+        $legacyTotalOmset = 7900000 + 3000000 + 12000000 + 14000000 + 5000000 - 250000;
+        // bersih: pos 7.9M + dp 3M + pelunasan 12M + tt (14M-8.5M=5.5M) + dg (5M-7.5M=-2.5M) + dg_none -1.5M + refund -2M + refund_dp -0.5M + ab -4M + balancing -0.25M
+        $legacyTotalBersih = 7900000 + 3000000 + 12000000 + 5500000 - 2500000 - 1500000 - 2000000 - 500000 - 4000000 - 250000;
+
+        $this->assertSame((float) $legacyTotalOmset, $serviceTotalOmset);
+        $this->assertSame((float) $legacyTotalBersih, $serviceTotalBersih);
+    }
+
+    private function createLifecycleSchema(): void
+    {
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('online_shop_id')->nullable();
+        });
+
+        Schema::create('stock_outs', function (Blueprint $table) {
+            $table->id();
+            $table->string('category')->nullable();
+            $table->string('sub_category')->nullable();
+            $table->decimal('selling_price', 18, 2)->default(0);
+            $table->decimal('paid_amount', 18, 2)->default(0);
+            $table->decimal('dp_amount', 18, 2)->default(0);
+            $table->decimal('total_discount', 18, 2)->default(0);
+            $table->text('split_payments')->nullable();
+            $table->text('notes')->nullable();
+            $table->string('sales_account')->nullable();
+            $table->string('receipt_id')->nullable();
+            $table->unsignedBigInteger('user_id')->nullable();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('online_shop_id')->nullable();
+            $table->timestamp('created_at')->nullable();
+            $table->timestamp('updated_at')->nullable();
+            $table->timestamp('deleted_at')->nullable();
+        });
+
+        Schema::create('stock_out_items', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('stock_out_id');
+            $table->unsignedBigInteger('product_detail_id');
+        });
+
+        Schema::create('tukar_tambahs', function (Blueprint $table) {
+            $table->id();
+            $table->string('receipt_id')->nullable();
+            $table->decimal('outgoing_price', 18, 2)->default(0);
+            $table->decimal('incoming_cost_price', 18, 2)->default(0);
+        });
+
+        Schema::create('downgrades', function (Blueprint $table) {
+            $table->id();
+            $table->string('receipt_id')->nullable();
+            $table->decimal('outgoing_price', 18, 2)->default(0);
+            $table->decimal('incoming_cost_price', 18, 2)->default(0);
+        });
+
+        Schema::create('tv_hourly_summaries', function (Blueprint $table) {
+            $table->id();
+            $table->date('business_date');
+            $table->unsignedTinyInteger('hour');
+            $table->string('location_type', 20)->default('branch');
+            $table->unsignedBigInteger('location_id')->default(0);
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('online_shop_id')->nullable();
+            $table->decimal('sales_omset', 18, 2)->default(0);
+            $table->decimal('omset_bersih', 18, 2)->default(0);
+            $table->unsignedInteger('transaction_count')->default(0);
+            $table->unsignedInteger('unit_count')->default(0);
+            $table->decimal('dp_amount', 18, 2)->default(0);
+            $table->decimal('pelunasan_dp_amount', 18, 2)->default(0);
+            $table->decimal('refund_amount', 18, 2)->default(0);
+            $table->unsignedInteger('refund_count')->default(0);
+            $table->decimal('ab_amount', 18, 2)->default(0);
+            $table->unsignedInteger('ab_count')->default(0);
+            $table->timestamp('computed_at')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    private function sumSummary(string $businessDate, int $branchId): float
+    {
+        return (float) DB::table('tv_hourly_summaries')
+            ->where('business_date', $businessDate)
+            ->where('location_type', 'branch')
+            ->where('location_id', $branchId)
+            ->sum('sales_omset');
     }
 }
