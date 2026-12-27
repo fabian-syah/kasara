@@ -678,4 +678,23 @@ class TvDashboardTest extends TestCase
             'platform' => 'flutter',
         ])->assertStatus(403);
     }
+
+    public function test_excluded_trial_and_test_branches_never_appear_in_tv_dashboard(): void
+    {
+        $this->createMinimalTvSchema();
+        config()->set('kasara.excluded_keywords', ['trial', 'testing']);
+
+        DB::table('branches')->insert([
+            ['id' => 1, 'name' => 'CABANG TRIAL', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 2, 'name' => 'PSTORE TESTING', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 3, 'name' => 'PSTORE BATAM', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        $service = new TvDashboardService($this->calc);
+        $daily = $service->getDailyDashboard('2026-12-28');
+        $names = array_column($daily['ranking'], 'name');
+
+        $this->assertSame(['PSTORE BATAM'], $names);
+        $this->assertSame(['PSTORE BATAM'], array_column($daily['podium'], 'name'));
+    }
 }

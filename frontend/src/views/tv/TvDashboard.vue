@@ -351,14 +351,17 @@ onUnmounted(() => {
   <!-- Auto-Enroll Status Screen (no manual pairing code) -->
   <div
     v-if="!enrolled"
-    class="flex h-screen w-screen items-center justify-center p-8 select-none overflow-hidden transition-colors"
-    :class="isDark ? 'bg-[#0d0f0d] text-zinc-100' : 'bg-[#f4f5f4] text-zinc-900'"
+    class="flex h-[100dvh] w-screen items-center justify-center p-8 select-none overflow-hidden transition-colors"
+    :class="isDark ? 'bg-[#0f1210] text-[#e8ece9]' : 'bg-[#e9ece8] text-[#1a211c]'"
   >
     <div
-      class="w-full max-w-lg rounded-3xl border p-10 text-center shadow-sm"
-      :class="isDark ? 'border-zinc-800 bg-[#141714]' : 'border-zinc-300 bg-white'"
+      class="w-full max-w-lg rounded-3xl border p-10 text-center"
+      :class="isDark ? 'border-[#262d28] bg-[#161a17]' : 'border-[#cbd2c8] bg-[#f4f6f3]'"
     >
-      <div class="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-lime-400 text-zinc-950">
+      <div
+        class="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl"
+        :class="isDark ? 'bg-[#8db351] text-[#0f1210]' : 'bg-[#4f6d24] text-[#f4f6f3]'"
+      >
         <Monitor class="h-9 w-9" />
       </div>
       <h1 class="text-3xl font-black uppercase tracking-wider">TV Dashboard Kasara</h1>
@@ -366,15 +369,16 @@ onUnmounted(() => {
         Mendaftarkan perangkat TV secara otomatis...
       </p>
       <template v-else>
-        <p class="mt-3 text-base font-semibold text-red-500">
+        <p class="mt-3 text-base font-semibold text-red-400">
           {{ enrollError || 'Browser belum login sebagai super_admin atau analist.' }}
         </p>
-        <p class="mt-2 text-sm opacity-70">
+        <p class="mt-2 text-sm opacity-75">
           Login terlebih dahulu di browser ini sebagai <strong>super_admin</strong> atau <strong>analist</strong>, lalu buka kembali halaman <code>/tv</code>.
         </p>
         <button
           type="button"
-          class="mt-6 rounded-2xl bg-lime-400 px-8 py-3 text-base font-black uppercase tracking-wider text-zinc-950 hover:bg-lime-300"
+          class="mt-6 rounded-2xl px-8 py-3 text-base font-black uppercase tracking-wider"
+          :class="isDark ? 'bg-[#8db351] text-[#0f1210] hover:bg-[#9ec264]' : 'bg-[#4f6d24] text-[#f4f6f3] hover:bg-[#5e802c]'"
           @click="tryAutoEnroll().then((ok) => { if (ok) { realtime.start(); refreshCurrent('enrolled') } })"
         >
           Coba Lagi
@@ -383,19 +387,22 @@ onUnmounted(() => {
     </div>
   </div>
 
-  <!-- Fullscreen 1080p/4K TV Dashboard (100dvh, NO tab bar, NO scroll, default LIGHT, dark toggle via hold OK 2s / D) -->
+  <!-- Fullscreen 1080p/4K TV Dashboard (100dvh, NO tab bar, NO scroll, default DARK matte, light toggle via hold OK 2s / D) -->
   <div
     v-else
     class="relative flex h-[100dvh] w-screen flex-col overflow-hidden p-[clamp(0.45rem,1dvh,1.1rem)] select-none transition-colors"
-    :class="isDark ? 'bg-[#0d0f0d] text-zinc-100' : 'bg-[#f4f5f4] text-zinc-950'"
+    :class="isDark ? 'bg-[#0f1210] text-[#e8ece9]' : 'bg-[#e9ece8] text-[#1a211c]'"
   >
     <!-- Minimal Header: ALWAYS-visible Period Title + Live/Offline + Clock -->
     <header class="mb-[clamp(0.3rem,0.75dvh,0.8rem)] flex shrink-0 items-center justify-between gap-4">
       <div class="flex items-center gap-3">
-        <span class="h-2.5 w-2.5 shrink-0 rounded-full bg-lime-400"></span>
+        <span
+          class="h-2.5 w-2.5 shrink-0 rounded-full"
+          :class="isDark ? 'bg-[#8db351]' : 'bg-[#4f6d24]'"
+        ></span>
         <span
           class="font-black uppercase tracking-[0.14em] text-[clamp(0.75rem,1.6dvh,1.35rem)] leading-none"
-          :class="isDark ? 'text-zinc-100' : 'text-zinc-900'"
+          :class="isDark ? 'text-[#e8ece9]' : 'text-[#1a211c]'"
         >
           {{ periodTitle }}
         </span>
@@ -405,8 +412,8 @@ onUnmounted(() => {
         <span
           class="inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-bold uppercase tracking-wider"
           :class="realtime.isOnline.value
-            ? (isDark ? 'border-lime-400/50 bg-lime-400/10 text-lime-400' : 'border-lime-500 bg-lime-400 text-zinc-950')
-            : 'border-red-500/60 bg-red-500/15 text-red-500'"
+            ? (isDark ? 'border-[#4b602f] bg-[#1b2218] text-[#a3c46c]' : 'border-[#9ab574] bg-[#dfe8d2] text-[#1a211c]')
+            : 'border-red-500/60 bg-red-500/15 text-red-400'"
         >
           <Wifi v-if="realtime.isOnline.value" class="h-3.5 w-3.5" />
           <WifiOff v-else class="h-3.5 w-3.5" />
@@ -414,7 +421,7 @@ onUnmounted(() => {
         </span>
         <span
           class="font-bold tabular-nums"
-          :class="isDark ? 'text-zinc-300' : 'text-zinc-800'"
+          :class="isDark ? 'text-[#cbd4cd]' : 'text-[#2a332c]'"
         >
           {{ clockText }}
         </span>
@@ -429,26 +436,26 @@ onUnmounted(() => {
       <div class="grid min-h-0 grid-rows-[minmax(0,14fr)_minmax(0,24fr)_minmax(0,26fr)_minmax(0,36fr)] gap-[clamp(0.4rem,0.9dvh,0.95rem)] overflow-hidden">
         <!-- 1. Total Omset -->
         <div
-          class="flex min-h-0 items-center justify-between overflow-hidden rounded-2xl border px-[clamp(0.8rem,1.6vw,2.2rem)] shadow-sm transition-colors"
-          :class="isDark ? 'border-lime-400/50 bg-[#151a14]' : 'border-lime-500 bg-lime-300'"
+          class="flex min-h-0 items-center justify-between overflow-hidden rounded-2xl border px-[clamp(0.8rem,1.6vw,2.2rem)] transition-colors"
+          :class="isDark ? 'border-[#4b602f] bg-[#1b2218]' : 'border-[#9ab574] bg-[#dfe8d2]'"
         >
           <div class="min-w-0">
             <p
               class="text-[clamp(0.65rem,1.5dvh,1.15rem)] font-bold uppercase tracking-[0.18em]"
-              :class="isDark ? 'text-zinc-400' : 'text-zinc-900'"
+              :class="isDark ? 'text-[#a6b5a9]' : 'text-[#2f3b32]'"
             >
               Total Omset
             </p>
             <p
               class="mt-0.5 text-[clamp(0.55rem,1.15dvh,0.9rem)] font-semibold uppercase tracking-widest"
-              :class="isDark ? 'text-zinc-500' : 'text-zinc-800'"
+              :class="isDark ? 'text-[#7f8e82]' : 'text-[#4f5d52]'"
             >
               {{ mainPeriod === 'today' ? 'Periode 05.00 – 05.00 WIB' : formatMonth(dashboard?.month) }}
             </p>
           </div>
           <p
             class="font-black tabular-nums tracking-tight leading-none text-[clamp(1.6rem,5.2dvh,4.5rem)]"
-            :class="isDark ? 'text-lime-400' : 'text-zinc-950'"
+            :class="isDark ? 'text-[#a3c46c]' : 'text-[#1a211c]'"
           >
             {{ formatRupiah(dashboard?.total_omset) }}
           </p>
@@ -503,20 +510,20 @@ onUnmounted(() => {
     <!-- Docked Non-Overlapping Key Hint Strip: shows ONCE on open (8s) or on H / Menu key -->
     <footer
       v-if="showKeyHint"
-      class="mt-[clamp(0.3rem,0.65dvh,0.6rem)] flex shrink-0 items-center justify-center gap-6 rounded-xl border border-zinc-700 bg-zinc-950 px-5 py-[clamp(0.25rem,0.6dvh,0.5rem)] font-mono text-[clamp(0.62rem,1.25dvh,0.95rem)] text-zinc-200"
+      class="mt-[clamp(0.3rem,0.65dvh,0.6rem)] flex shrink-0 items-center justify-center gap-6 rounded-xl border border-[#2c342e] bg-[#161a17] px-5 py-[clamp(0.25rem,0.6dvh,0.5rem)] font-mono text-[clamp(0.62rem,1.25dvh,0.95rem)] text-[#d5dcd7]"
     >
-      <span><strong class="text-lime-400">← / →</strong> Menu</span>
+      <span><strong class="text-[#a3c46c]">← / →</strong> Menu</span>
       <span>
-        <strong class="text-lime-400">↑ / ↓</strong>
+        <strong class="text-[#a3c46c]">↑ / ↓</strong>
         {{ activeMenuKey === 'dashboard' ? 'Hari Ini / Bulan Ini / Bulan Lalu' : 'Bulan Ini / Bulan Lalu' }}
       </span>
-      <span><strong class="text-lime-400">OK</strong> Utama</span>
+      <span><strong class="text-[#a3c46c]">OK</strong> Utama</span>
       <span class="inline-flex items-center gap-1">
-        <Sun v-if="isDark" class="h-3.5 w-3.5 text-lime-400" />
-        <Moon v-else class="h-3.5 w-3.5 text-lime-400" />
-        <strong class="text-lime-400">Tahan OK 2d / D</strong> Tema
+        <Sun v-if="isDark" class="h-3.5 w-3.5 text-[#a3c46c]" />
+        <Moon v-else class="h-3.5 w-3.5 text-[#a3c46c]" />
+        <strong class="text-[#a3c46c]">Tahan OK 2d / D</strong> Tema
       </span>
-      <span><strong class="text-lime-400">Menu / H</strong> Sembunyikan</span>
+      <span><strong class="text-[#a3c46c]">Menu / H</strong> Sembunyikan</span>
     </footer>
   </div>
 </template>

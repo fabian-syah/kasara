@@ -5,7 +5,7 @@ import Pusher from 'pusher-js'
 
 const TOKEN_KEY = 'kasara_tv_device_token'
 const UUID_KEY = 'kasara_tv_device_uuid'
-const THEME_KEY = 'kasara_tv_theme'
+const THEME_KEY = 'kasara_tv_theme_v2'
 const CACHE_KEY_PREFIX = 'kasara_tv_cache_'
 const APP_VERSION = 'web-1.1.0'
 
@@ -24,9 +24,9 @@ export function getTvDeviceUuid() {
 
 export function getTvTheme() {
   try {
-    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
+    return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'
   } catch {
-    return 'light'
+    return 'dark'
   }
 }
 

@@ -10,7 +10,7 @@ const props = defineProps({
   period: { type: String, default: 'current' },
   payload: { type: Object, default: null },
   loading: { type: Boolean, default: false },
-  isDark: { type: Boolean, default: false },
+  isDark: { type: Boolean, default: true },
 })
 
 const summaryPage = ref(0)

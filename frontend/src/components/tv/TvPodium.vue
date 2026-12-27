@@ -1,7 +1,7 @@
 <script setup>
 const props = defineProps({
   podium: { type: Array, default: () => [] },
-  isDark: { type: Boolean, default: false },
+  isDark: { type: Boolean, default: true },
 })
 
 const formatRupiah = (val) => 'Rp ' + Math.round(Number(val || 0)).toLocaleString('id-ID')
@@ -13,10 +13,12 @@ const slotMeta = (index) => {
       rank: 1,
       heightClass: 'h-full',
       accentClass: props.isDark
-        ? 'border-lime-400/70 bg-[#1a1f18]'
-        : 'border-lime-500 bg-lime-100/85',
-      badgeClass: 'bg-lime-400 text-[#0d0f0d]',
-      numberClass: props.isDark ? 'text-lime-400' : 'text-zinc-950',
+        ? 'border-[#4b602f] bg-[#1b2218]'
+        : 'border-[#9ab574] bg-[#dfe8d2]',
+      badgeClass: props.isDark
+        ? 'bg-[#8db351] text-[#0f1210]'
+        : 'bg-[#4f6d24] text-[#f4f6f3]',
+      numberClass: props.isDark ? 'text-[#a3c46c]' : 'text-[#1a211c]',
     }
   }
   if (index === 0) {
@@ -24,20 +26,24 @@ const slotMeta = (index) => {
       rank: 2,
       heightClass: 'h-[91%]',
       accentClass: props.isDark
-        ? 'border-zinc-700 bg-[#161816]'
-        : 'border-zinc-300 bg-white',
-      badgeClass: props.isDark ? 'bg-zinc-200 text-zinc-900' : 'bg-zinc-900 text-white',
-      numberClass: props.isDark ? 'text-zinc-200' : 'text-zinc-900',
+        ? 'border-[#2c342e] bg-[#161a17]'
+        : 'border-[#cbd2c8] bg-[#f4f6f3]',
+      badgeClass: props.isDark
+        ? 'bg-[#cbd4cd] text-[#141815]'
+        : 'bg-[#2a332c] text-[#f4f6f3]',
+      numberClass: props.isDark ? 'text-[#e3e8e4]' : 'text-[#1a211c]',
     }
   }
   return {
     rank: 3,
     heightClass: 'h-[85%]',
     accentClass: props.isDark
-      ? 'border-zinc-800 bg-[#141614]'
-      : 'border-zinc-300 bg-white',
-    badgeClass: props.isDark ? 'bg-zinc-600 text-zinc-100' : 'bg-zinc-700 text-white',
-    numberClass: props.isDark ? 'text-zinc-300' : 'text-zinc-800',
+      ? 'border-[#262d28] bg-[#141815]'
+      : 'border-[#cbd2c8] bg-[#f4f6f3]',
+    badgeClass: props.isDark
+      ? 'bg-[#47524a] text-[#e8ece9]'
+      : 'bg-[#546158] text-[#f4f6f3]',
+    numberClass: props.isDark ? 'text-[#d0d7d2]' : 'text-[#242c26]',
   }
 }
 </script>
@@ -47,13 +53,13 @@ const slotMeta = (index) => {
     <div
       v-for="(item, idx) in (podium.length === 3 ? podium : [podium[1], podium[0], podium[2]])"
       :key="item?.id ?? idx"
-      class="relative flex min-h-0 flex-col justify-between gap-0.5 overflow-hidden rounded-2xl border px-[clamp(0.55rem,1vw,1.15rem)] py-[clamp(0.32rem,0.7dvh,0.85rem)] shadow-sm transition-colors"
+      class="relative flex min-h-0 flex-col justify-between gap-0.5 overflow-hidden rounded-2xl border px-[clamp(0.55rem,1vw,1.15rem)] py-[clamp(0.32rem,0.7dvh,0.85rem)] transition-colors"
       :class="[slotMeta(idx).heightClass, slotMeta(idx).accentClass]"
     >
-      <!-- Watermark rank number (Diana Larussa style) -->
+      <!-- Watermark rank number -->
       <span
         class="pointer-events-none select-none absolute -right-1 -top-2 font-black leading-none"
-        :class="isDark ? 'opacity-[0.08] text-white' : 'opacity-[0.06] text-zinc-900'"
+        :class="isDark ? 'opacity-[0.06] text-[#e8ece9]' : 'opacity-[0.06] text-[#1a211c]'"
         style="font-size: clamp(3.5rem, 9dvh, 8.5rem);"
       >
         {{ slotMeta(idx).rank }}
@@ -69,17 +75,17 @@ const slotMeta = (index) => {
         </span>
         <span
           class="text-[clamp(0.58rem,1.3dvh,0.95rem)] font-bold uppercase tracking-[0.15em] leading-none"
-          :class="isDark ? 'text-zinc-500' : 'text-zinc-600'"
+          :class="isDark ? 'text-[#87938a]' : 'text-[#556158]'"
         >
           TOP {{ item?.rank ?? slotMeta(idx).rank }}
         </span>
       </div>
 
-      <!-- Bottom block: branch name + full nominal scaled strictly by viewport height -->
+      <!-- Bottom block: branch name + full nominal -->
       <div class="relative flex min-w-0 flex-col justify-end leading-tight">
         <p
           class="truncate font-bold uppercase tracking-wide text-[clamp(0.72rem,1.65dvh,1.4rem)]"
-          :class="isDark ? 'text-zinc-100' : 'text-zinc-900'"
+          :class="isDark ? 'text-[#e8ece9]' : 'text-[#1a211c]'"
         >
           {{ item?.name || '—' }}
         </p>

@@ -229,10 +229,7 @@ class TvDashboardService
             ->get()
             ->keyBy('location_id');
 
-        $branches = DB::table('branches')
-            ->where('is_active', true)
-            ->select('id', 'name')
-            ->get();
+        $branches = $this->activeProductionBranches();
 
         $ranking = $branches->map(function ($b) use ($branchTotals) {
             $agg = $branchTotals->get($b->id);
@@ -408,7 +405,7 @@ class TvDashboardService
             ->get()
             ->keyBy('location_id');
 
-        $branches = DB::table('branches')->where('is_active', true)->select('id', 'name')->get();
+        $branches = $this->activeProductionBranches();
 
         $rankedList = $branches->map(function ($b) use ($branchTotals) {
             $agg = $branchTotals->get($b->id);
@@ -605,12 +602,17 @@ class TvDashboardService
 
     private function buildAngkatBarangReport(string $startDate, string $endDate): array
     {
-        $rows = DB::table('tv_hourly_summaries')
+        $query = DB::table('tv_hourly_summaries')
             ->join('branches', 'tv_hourly_summaries.branch_id', '=', 'branches.id')
             ->whereBetween('tv_hourly_summaries.business_date', [$startDate, $endDate])
             ->where('tv_hourly_summaries.location_type', 'branch')
-            ->where('tv_hourly_summaries.ab_count', '>', 0)
-            ->select(
+            ->where('tv_hourly_summaries.ab_count', '>', 0);
+
+        foreach ($this->excludedKeywords() as $kw) {
+            $query->whereRaw('LOWER(branches.name) NOT LIKE ?', ['%' . $kw . '%']);
+        }
+
+        $rows = $query->select(
                 'branches.id',
                 'branches.name',
                 DB::raw('SUM(tv_hourly_summaries.ab_count) as ab_count'),
@@ -651,7 +653,7 @@ class TvDashboardService
             ->get()
             ->keyBy('location_id');
 
-        $branches = DB::table('branches')->where('is_active', true)->select('id', 'name')->get();
+        $branches = $this->activeProductionBranches();
 
         return $branches->map(function ($b) use ($totals) {
             $t = $totals->get($b->id);
@@ -670,6 +672,33 @@ class TvDashboardService
             $item['rank'] = $idx + 1;
             return $item;
         })->all();
+    }
+
+    /**
+     * Normalized lowercase keywords for non-production branches (e.g. trial, testing).
+     *
+     * @return string[]
+     */
+    private function excludedKeywords(): array
+    {
+        $raw = (array) config('kasara.excluded_keywords', ['trial', 'anu', 'testing', 'huft', 'test']);
+        return array_values(array_filter(array_map(fn ($k) => strtolower(trim((string) $k)), $raw)));
+    }
+
+    /**
+     * Active branches excluding trial/test branches (SQLite + PostgreSQL safe).
+     */
+    private function activeProductionBranches()
+    {
+        $query = DB::table('branches')
+            ->where('is_active', true)
+            ->select('id', 'name');
+
+        foreach ($this->excludedKeywords() as $kw) {
+            $query->whereRaw('LOWER(name) NOT LIKE ?', ['%' . $kw . '%']);
+        }
+
+        return $query->get();
     }
 
     /**
