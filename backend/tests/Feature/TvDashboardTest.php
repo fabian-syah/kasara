@@ -679,22 +679,58 @@ class TvDashboardTest extends TestCase
         ])->assertStatus(403);
     }
 
-    public function test_excluded_trial_and_test_branches_never_appear_in_tv_dashboard(): void
+    public function test_excluded_branch_ids_from_env_are_consistently_excluded_everywhere(): void
     {
         $this->createMinimalTvSchema();
-        config()->set('kasara.excluded_keywords', ['trial', 'testing']);
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('online_shop_id')->nullable();
+        });
+        config()->set('kasara.tv_excluded_branch_ids', [69]);
 
         DB::table('branches')->insert([
-            ['id' => 1, 'name' => 'CABANG TRIAL', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
-            ['id' => 2, 'name' => 'PSTORE TESTING', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 69, 'name' => 'CABANG TRIAL', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
             ['id' => 3, 'name' => 'PSTORE BATAM', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        // Add sales for excluded branch 69 (50M) and real branch 3 (10M)
+        DB::table('tv_hourly_summaries')->insert([
+            [
+                'business_date' => '2026-12-28', 'hour' => 10, 'location_type' => 'branch',
+                'location_id' => 69, 'branch_id' => 69, 'sales_omset' => 50000000, 'omset_bersih' => 50000000,
+                'transaction_count' => 1, 'unit_count' => 1, 'ab_count' => 1, 'ab_amount' => 5000000,
+            ],
+            [
+                'business_date' => '2026-12-28', 'hour' => 10, 'location_type' => 'branch',
+                'location_id' => 3, 'branch_id' => 3, 'sales_omset' => 10000000, 'omset_bersih' => 10000000,
+                'transaction_count' => 1, 'unit_count' => 1, 'ab_count' => 0, 'ab_amount' => 0,
+            ],
         ]);
 
         $service = new TvDashboardService($this->calc);
         $daily = $service->getDailyDashboard('2026-12-28');
-        $names = array_column($daily['ranking'], 'name');
 
-        $this->assertSame(['PSTORE BATAM'], $names);
+        $this->assertSame(10000000.0, $daily['total_omset']);
+        $this->assertSame(['PSTORE BATAM'], array_column($daily['ranking'], 'name'));
         $this->assertSame(['PSTORE BATAM'], array_column($daily['podium'], 'name'));
+    }
+
+    public function test_zero_sales_day_returns_empty_podium(): void
+    {
+        $this->createMinimalTvSchema();
+        config()->set('kasara.tv_excluded_branch_ids', [69]);
+
+        DB::table('branches')->insert([
+            ['id' => 1, 'name' => 'PSTORE BATAM', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+            ['id' => 2, 'name' => 'PSTORE MEDAN', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        $service = new TvDashboardService($this->calc);
+        $daily = $service->getDailyDashboard('2026-12-28');
+
+        $this->assertSame(0.0, $daily['total_omset']);
+        $this->assertSame([], $daily['podium']);
+        $this->assertSame([], $daily['top_3']);
     }
 }

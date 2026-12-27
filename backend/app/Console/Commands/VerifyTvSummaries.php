@@ -41,14 +41,25 @@ class VerifyTvSummaries extends Command
         $grandRankingBersih = 0.0;
         $totalDiffRows = 0;
 
+        $excludedBranchIds = array_values(array_filter(
+            array_map('intval', (array) config('kasara.tv_excluded_branch_ids', [69])),
+            fn (int $id) => $id > 0
+        ));
+
         $cursor = $from->copy();
         while ($cursor->lte($to)) {
             $dateStr = $cursor->toDateString();
 
-            // 1. TV summary totals per location
-            $tvRows = DB::table('tv_hourly_summaries')
-                ->where('business_date', $dateStr)
-                ->select(
+            // 1. TV summary totals per location (excluding TV_EXCLUDED_BRANCH_IDS)
+            $tvQuery = DB::table('tv_hourly_summaries')
+                ->where('business_date', $dateStr);
+            if (!empty($excludedBranchIds)) {
+                $tvQuery->where(function ($q) use ($excludedBranchIds) {
+                    $q->where('location_type', '!=', 'branch')
+                      ->orWhereNotIn('location_id', $excludedBranchIds);
+                });
+            }
+            $tvRows = $tvQuery->select(
                     'location_type',
                     'location_id',
                     DB::raw('SUM(sales_omset) as sales_omset'),
@@ -58,8 +69,8 @@ class VerifyTvSummaries extends Command
                 ->get()
                 ->keyBy(fn ($r) => "{$r->location_type}|{$r->location_id}");
 
-            // 2. getRankingReport calculation for the same reporting_date
-            $rankingTotals = $this->computeRankingTotalsForDate($dateStr, $calc);
+            // 2. getRankingReport calculation for the same reporting_date (excluding TV_EXCLUDED_BRANCH_IDS)
+            $rankingTotals = $this->computeRankingTotalsForDate($dateStr, $calc, $excludedBranchIds);
 
             $allKeys = $tvRows->keys()->merge(array_keys($rankingTotals))->unique()->sort()->values();
 
@@ -154,16 +165,25 @@ class VerifyTvSummaries extends Command
      *
      * @return array<string, array{sales_omset: float, omset_bersih: float}>
      */
-    private function computeRankingTotalsForDate(string $dateStr, SalesCalculationService $calc): array
+    private function computeRankingTotalsForDate(string $dateStr, SalesCalculationService $calc, array $excludedBranchIds = []): array
     {
         $totals = [];
 
-        DB::table('stock_outs')
+        $query = DB::table('stock_outs')
             ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
             ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES_EXTENDED)
             ->whereNull('stock_outs.deleted_at')
-            ->where('stock_outs.reporting_date', $dateStr)
-            ->select(
+            ->where('stock_outs.reporting_date', $dateStr);
+
+        if (!empty($excludedBranchIds)) {
+            $placeholders = implode(',', array_fill(0, count($excludedBranchIds), '?'));
+            $query->whereRaw(
+                "(COALESCE(stock_outs.branch_id, users.branch_id) IS NULL OR COALESCE(stock_outs.branch_id, users.branch_id) NOT IN ({$placeholders}))",
+                $excludedBranchIds
+            );
+        }
+
+        $query->select(
                 'stock_outs.id',
                 'stock_outs.category',
                 'stock_outs.sub_category',

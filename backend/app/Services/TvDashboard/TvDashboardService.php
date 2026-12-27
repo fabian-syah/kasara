@@ -17,7 +17,20 @@ class TvDashboardService
     }
 
     /**
-     * Idempotent recomputation of tv_hourly_summaries for one business_date (05:00 -> 05:00 WIB)
+     * Explicit branch IDs excluded from ALL TV dashboard metrics (configured via TV_EXCLUDED_BRANCH_IDS).
+     *
+     * @return int[]
+     */
+    public function excludedBranchIds(): array
+    {
+        return array_values(array_filter(
+            array_map('intval', (array) config('kasara.tv_excluded_branch_ids', [69])),
+            fn (int $id) => $id > 0
+        ));
+    }
+
+    /**
+     * Idempotent recomputation of tv_hourly_summaries for one business_date (reporting_date)
      * and optionally one branch_id. Deletes existing summary rows and inserts freshly aggregated
      * rows inside a DB transaction so edits, cancels, and retries never double count.
      */
@@ -94,6 +107,7 @@ class TvDashboardService
                 $hour = ($createdBusinessDate === $businessDate && $tx->created_at)
                     ? $this->calc->resolveHourWib($tx->created_at)
                     : SalesCalculationService::BUSINESS_DAY_CUTOFF_HOUR;
+
                 $isBranch = !empty($tx->resolved_branch_id);
                 $locationType = $isBranch ? 'branch' : 'online_shop';
                 $locationId = $isBranch ? (int) $tx->resolved_branch_id : (int) ($tx->resolved_online_shop_id ?? 0);
@@ -178,11 +192,14 @@ class TvDashboardService
     {
         $date = $businessDate ?: $this->calc->resolveBusinessDate(now());
         [$startWib, $endWib] = $this->calc->businessDateWindow($date);
+        $excludedIds = $this->excludedBranchIds();
 
-        // 1. Hourly aggregation from summary table (single GROUP BY query)
-        $hourlyRows = DB::table('tv_hourly_summaries')
-            ->where('business_date', $date)
-            ->select(
+        // 1. Hourly aggregation from summary table (excludes TV_EXCLUDED_BRANCH_IDS)
+        $hourlyQuery = DB::table('tv_hourly_summaries')
+            ->where('business_date', $date);
+        $this->applySummaryExclusion($hourlyQuery, $excludedIds);
+
+        $hourlyRows = $hourlyQuery->select(
                 'hour',
                 DB::raw('SUM(sales_omset) as sales_omset'),
                 DB::raw('SUM(omset_bersih) as omset_bersih'),
@@ -215,11 +232,15 @@ class TvDashboardService
             ];
         }
 
-        // 2. Branch ranking aggregation from summary table (single LEFT JOIN + GROUP BY)
-        $branchTotals = DB::table('tv_hourly_summaries')
+        // 2. Branch ranking aggregation from summary table
+        $branchTotalsQuery = DB::table('tv_hourly_summaries')
             ->where('business_date', $date)
-            ->where('location_type', 'branch')
-            ->select(
+            ->where('location_type', 'branch');
+        if (!empty($excludedIds)) {
+            $branchTotalsQuery->whereNotIn('location_id', $excludedIds);
+        }
+
+        $branchTotals = $branchTotalsQuery->select(
                 'location_id',
                 DB::raw('SUM(sales_omset) as sales_omset'),
                 DB::raw('SUM(omset_bersih) as omset_bersih'),
@@ -229,9 +250,9 @@ class TvDashboardService
             ->get()
             ->keyBy('location_id');
 
-        $branches = $this->activeProductionBranches();
+        $branches = $this->activeProductionBranches($excludedIds);
 
-        $ranking = $branches->map(function ($b) use ($branchTotals) {
+        $rankedList = $branches->map(function ($b) use ($branchTotals) {
             $agg = $branchTotals->get($b->id);
 
             return [
@@ -241,27 +262,29 @@ class TvDashboardService
                 'omset_bersih' => $agg ? round((float) $agg->omset_bersih, 2) : 0.0,
                 'transaction_count' => $agg ? (int) $agg->transaction_count : 0,
             ];
-        })->sortByDesc('sales_omset')->values();
-
-        $rankedList = $ranking->map(function ($item, $idx) {
+        })->sortByDesc('sales_omset')->values()->map(function ($item, $idx) {
             $item['rank'] = $idx + 1;
             return $item;
-        })->values()->all();
+        })->all();
 
-        $top1 = $rankedList[0] ?? null;
-        $top2 = $rankedList[1] ?? null;
-        $top3 = $rankedList[2] ?? null;
+        $topActive = array_values(array_filter($rankedList, fn ($b) => $b['sales_omset'] > 0));
+        $top1 = $topActive[0] ?? null;
+        $top2 = $topActive[1] ?? null;
+        $top3 = $topActive[2] ?? null;
 
-        // 3. Unit sold per category (donut) — single GROUP BY query using reporting_date
-        $categories = DB::table('stock_outs')
+        // 3. Unit sold per category (donut) — excludes TV_EXCLUDED_BRANCH_IDS
+        $catQuery = DB::table('stock_outs')
+            ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
             ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
             ->join('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
             ->join('products', 'product_details.product_id', '=', 'products.id')
             ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
             ->whereNull('stock_outs.deleted_at')
             ->where('products.type', 'hp')
-            ->where('stock_outs.reporting_date', $date)
-            ->select(
+            ->where('stock_outs.reporting_date', $date);
+        $this->applyStockOutExclusion($catQuery, $excludedIds);
+
+        $categories = $catQuery->select(
                 DB::raw("CASE WHEN (LOWER(products.brand) LIKE '%iphone%' OR LOWER(products.brand) LIKE '%apple%') THEN 'iPhone' ELSE 'Android' END as brand_group"),
                 DB::raw("COALESCE(NULLIF(LOWER(product_details.condition), ''), 'new') as condition"),
                 DB::raw('COUNT(*) as units')
@@ -284,16 +307,19 @@ class TvDashboardService
                 ];
             })->values()->all();
 
-        // 4. Best seller top 5 — single GROUP BY query using reporting_date
-        $bestSellers = DB::table('stock_outs')
+        // 4. Best seller top 5 — excludes TV_EXCLUDED_BRANCH_IDS
+        $bestQuery = DB::table('stock_outs')
+            ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
             ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
             ->join('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
             ->join('products', 'product_details.product_id', '=', 'products.id')
             ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
             ->whereNull('stock_outs.deleted_at')
             ->where('products.type', 'hp')
-            ->where('stock_outs.reporting_date', $date)
-            ->select(
+            ->where('stock_outs.reporting_date', $date);
+        $this->applyStockOutExclusion($bestQuery, $excludedIds);
+
+        $bestSellers = $bestQuery->select(
                 'products.brand as brand_name',
                 'products.name as product_name',
                 'product_details.storage',
@@ -309,8 +335,6 @@ class TvDashboardService
                 'units' => (int) $row->units,
             ])->values()->all();
 
-        $totalUnits = array_sum(array_column($categories, 'units'));
-
         return [
             'period' => 'today',
             'chart_mode' => 'hourly',
@@ -324,7 +348,7 @@ class TvDashboardService
             'total_omset' => round($totalOmset, 2),
             'total_omset_bersih' => round($totalOmsetBersih, 2),
             'total_transactions' => $totalTransactions,
-            'total_units' => $totalUnits,
+            'total_units' => array_sum(array_column($categories, 'units')),
             'podium' => array_values(array_filter([$top2, $top1, $top3])), // display order 2, 1, 3
             'top_3' => array_values(array_filter([$top1, $top2, $top3])),
             'hourly' => $hourly,
@@ -339,7 +363,6 @@ class TvDashboardService
 
     /**
      * Same sketch layout payload for current_month (Bulan Ini) or previous_month (Bulan Lalu).
-     * Trend series uses daily points (01..lastDay) instead of hourly buckets.
      *
      * @return array<string, mixed>
      */
@@ -353,11 +376,14 @@ class TvDashboardService
         $startDate = $targetMonth->copy()->startOfMonth()->toDateString();
         $endDate = $targetMonth->copy()->endOfMonth()->toDateString();
         $daysInMonth = $targetMonth->daysInMonth;
+        $excludedIds = $this->excludedBranchIds();
 
-        // 1. Daily series from tv_hourly_summaries (single GROUP BY query)
-        $dailyRows = DB::table('tv_hourly_summaries')
-            ->whereBetween('business_date', [$startDate, $endDate])
-            ->select(
+        // 1. Daily series from tv_hourly_summaries
+        $dailyQuery = DB::table('tv_hourly_summaries')
+            ->whereBetween('business_date', [$startDate, $endDate]);
+        $this->applySummaryExclusion($dailyQuery, $excludedIds);
+
+        $dailyRows = $dailyQuery->select(
                 'business_date',
                 DB::raw('SUM(sales_omset) as sales_omset'),
                 DB::raw('SUM(omset_bersih) as omset_bersih'),
@@ -391,11 +417,15 @@ class TvDashboardService
             ];
         }
 
-        // 2. Branch ranking across the month (single GROUP BY query)
-        $branchTotals = DB::table('tv_hourly_summaries')
+        // 2. Branch ranking across the month
+        $branchTotalsQuery = DB::table('tv_hourly_summaries')
             ->whereBetween('business_date', [$startDate, $endDate])
-            ->where('location_type', 'branch')
-            ->select(
+            ->where('location_type', 'branch');
+        if (!empty($excludedIds)) {
+            $branchTotalsQuery->whereNotIn('location_id', $excludedIds);
+        }
+
+        $branchTotals = $branchTotalsQuery->select(
                 'location_id',
                 DB::raw('SUM(sales_omset) as sales_omset'),
                 DB::raw('SUM(omset_bersih) as omset_bersih'),
@@ -405,7 +435,7 @@ class TvDashboardService
             ->get()
             ->keyBy('location_id');
 
-        $branches = $this->activeProductionBranches();
+        $branches = $this->activeProductionBranches($excludedIds);
 
         $rankedList = $branches->map(function ($b) use ($branchTotals) {
             $agg = $branchTotals->get($b->id);
@@ -422,20 +452,24 @@ class TvDashboardService
             return $item;
         })->all();
 
-        $top1 = $rankedList[0] ?? null;
-        $top2 = $rankedList[1] ?? null;
-        $top3 = $rankedList[2] ?? null;
+        $topActive = array_values(array_filter($rankedList, fn ($b) => $b['sales_omset'] > 0));
+        $top1 = $topActive[0] ?? null;
+        $top2 = $topActive[1] ?? null;
+        $top3 = $topActive[2] ?? null;
 
-        // 3. Unit sold per category (donut) using reporting_date
-        $categories = DB::table('stock_outs')
+        // 3. Unit sold per category (donut)
+        $catQuery = DB::table('stock_outs')
+            ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
             ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
             ->join('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
             ->join('products', 'product_details.product_id', '=', 'products.id')
             ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
             ->whereNull('stock_outs.deleted_at')
             ->where('products.type', 'hp')
-            ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate])
-            ->select(
+            ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate]);
+        $this->applyStockOutExclusion($catQuery, $excludedIds);
+
+        $categories = $catQuery->select(
                 DB::raw("CASE WHEN (LOWER(products.brand) LIKE '%iphone%' OR LOWER(products.brand) LIKE '%apple%') THEN 'iPhone' ELSE 'Android' END as brand_group"),
                 DB::raw("COALESCE(NULLIF(LOWER(product_details.condition), ''), 'new') as condition"),
                 DB::raw('COUNT(*) as units')
@@ -458,16 +492,19 @@ class TvDashboardService
                 ];
             })->values()->all();
 
-        // 4. Best seller top 5 using reporting_date
-        $bestSellers = DB::table('stock_outs')
+        // 4. Best seller top 5
+        $bestQuery = DB::table('stock_outs')
+            ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
             ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
             ->join('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
             ->join('products', 'product_details.product_id', '=', 'products.id')
             ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
             ->whereNull('stock_outs.deleted_at')
             ->where('products.type', 'hp')
-            ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate])
-            ->select(
+            ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate]);
+        $this->applyStockOutExclusion($bestQuery, $excludedIds);
+
+        $bestSellers = $bestQuery->select(
                 'products.brand as brand_name',
                 'products.name as product_name',
                 'product_details.storage',
@@ -521,14 +558,13 @@ class TvDashboardService
 
         $startDate = $targetMonth->copy()->startOfMonth()->toDateString();
         $endDate = $targetMonth->copy()->endOfMonth()->toDateString();
-        [$startWib] = $this->calc->businessDateWindow($startDate);
-        [, $endWib] = $this->calc->businessDateWindow($endDate);
+        $excludedIds = $this->excludedBranchIds();
 
         $data = match ($menu) {
-            'monthly_omset' => $this->buildMonthlyOmset($startDate, $endDate),
-            'best_product' => $this->buildBestProducts($startDate, $endDate),
-            'angkat_barang' => $this->buildAngkatBarangReport($startDate, $endDate),
-            'branch_summary' => $this->buildBranchSummary($startDate, $endDate),
+            'monthly_omset' => $this->buildMonthlyOmset($startDate, $endDate, $excludedIds),
+            'best_product' => $this->buildBestProducts($startDate, $endDate, $excludedIds),
+            'angkat_barang' => $this->buildAngkatBarangReport($startDate, $endDate, $excludedIds),
+            'branch_summary' => $this->buildBranchSummary($startDate, $endDate, $excludedIds),
             default => [],
         };
 
@@ -543,11 +579,13 @@ class TvDashboardService
         ];
     }
 
-    private function buildMonthlyOmset(string $startDate, string $endDate): array
+    private function buildMonthlyOmset(string $startDate, string $endDate, array $excludedIds): array
     {
-        $daily = DB::table('tv_hourly_summaries')
-            ->whereBetween('business_date', [$startDate, $endDate])
-            ->select(
+        $query = DB::table('tv_hourly_summaries')
+            ->whereBetween('business_date', [$startDate, $endDate]);
+        $this->applySummaryExclusion($query, $excludedIds);
+
+        $daily = $query->select(
                 'business_date',
                 DB::raw('SUM(sales_omset) as sales_omset'),
                 DB::raw('SUM(omset_bersih) as omset_bersih'),
@@ -570,37 +608,40 @@ class TvDashboardService
         ];
     }
 
-    private function buildBestProducts(string $startDate, string $endDate): array
+    private function buildBestProducts(string $startDate, string $endDate, array $excludedIds): array
     {
-        return DB::table('stock_outs')
+        $query = DB::table('stock_outs')
+            ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
             ->join('stock_out_items', 'stock_outs.id', '=', 'stock_out_items.stock_out_id')
             ->join('product_details', 'stock_out_items.product_detail_id', '=', 'product_details.id')
             ->join('products', 'product_details.product_id', '=', 'products.id')
             ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), SalesCalculationService::SALES_CATEGORIES)
             ->whereNull('stock_outs.deleted_at')
             ->where('products.type', 'hp')
-            ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate])
-            ->select(
+            ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate]);
+        $this->applyStockOutExclusion($query, $excludedIds);
+
+        return $query->select(
+                'products.brand as brand_name',
                 'products.name as product_name',
-                'products.brand',
                 'product_details.storage',
                 'product_details.condition',
                 DB::raw('COUNT(*) as units')
             )
-            ->groupBy('products.name', 'products.brand', 'product_details.storage', 'product_details.condition')
+            ->groupBy('products.brand', 'products.name', 'product_details.storage', 'product_details.condition')
             ->orderByDesc('units')
             ->limit(20)
             ->get()
             ->map(fn ($r, $idx) => [
                 'rank' => $idx + 1,
-                'name' => trim("{$r->product_name} {$r->storage}"),
-                'brand' => $r->brand,
+                'name' => $this->formatReadableProductName($r->brand_name, $r->product_name, $r->storage, $r->condition),
+                'brand' => $r->brand_name,
                 'condition' => $r->condition,
                 'units' => (int) $r->units,
             ])->values()->all();
     }
 
-    private function buildAngkatBarangReport(string $startDate, string $endDate): array
+    private function buildAngkatBarangReport(string $startDate, string $endDate, array $excludedIds): array
     {
         $query = DB::table('tv_hourly_summaries')
             ->join('branches', 'tv_hourly_summaries.branch_id', '=', 'branches.id')
@@ -608,8 +649,8 @@ class TvDashboardService
             ->where('tv_hourly_summaries.location_type', 'branch')
             ->where('tv_hourly_summaries.ab_count', '>', 0);
 
-        foreach ($this->excludedKeywords() as $kw) {
-            $query->whereRaw('LOWER(branches.name) NOT LIKE ?', ['%' . $kw . '%']);
+        if (!empty($excludedIds)) {
+            $query->whereNotIn('tv_hourly_summaries.branch_id', $excludedIds);
         }
 
         $rows = $query->select(
@@ -635,12 +676,16 @@ class TvDashboardService
         ];
     }
 
-    private function buildBranchSummary(string $startDate, string $endDate): array
+    private function buildBranchSummary(string $startDate, string $endDate, array $excludedIds): array
     {
-        $totals = DB::table('tv_hourly_summaries')
+        $totalsQuery = DB::table('tv_hourly_summaries')
             ->whereBetween('business_date', [$startDate, $endDate])
-            ->where('location_type', 'branch')
-            ->select(
+            ->where('location_type', 'branch');
+        if (!empty($excludedIds)) {
+            $totalsQuery->whereNotIn('location_id', $excludedIds);
+        }
+
+        $totals = $totalsQuery->select(
                 'location_id',
                 DB::raw('SUM(sales_omset) as sales_omset'),
                 DB::raw('SUM(omset_bersih) as omset_bersih'),
@@ -653,7 +698,7 @@ class TvDashboardService
             ->get()
             ->keyBy('location_id');
 
-        $branches = $this->activeProductionBranches();
+        $branches = $this->activeProductionBranches($excludedIds);
 
         return $branches->map(function ($b) use ($totals) {
             $t = $totals->get($b->id);
@@ -675,27 +720,47 @@ class TvDashboardService
     }
 
     /**
-     * Normalized lowercase keywords for non-production branches (e.g. trial, testing).
-     *
-     * @return string[]
+     * Exclude configured branch IDs from tv_hourly_summaries queries while keeping online shops.
      */
-    private function excludedKeywords(): array
+    private function applySummaryExclusion($query, array $excludedIds): void
     {
-        $raw = (array) config('kasara.excluded_keywords', ['trial', 'anu', 'testing', 'huft', 'test']);
-        return array_values(array_filter(array_map(fn ($k) => strtolower(trim((string) $k)), $raw)));
+        if (empty($excludedIds)) {
+            return;
+        }
+
+        $query->where(function ($q) use ($excludedIds) {
+            $q->where('location_type', '!=', 'branch')
+              ->orWhereNotIn('location_id', $excludedIds);
+        });
     }
 
     /**
-     * Active branches excluding trial/test branches (SQLite + PostgreSQL safe).
+     * Exclude configured branch IDs from stock_outs queries joined with users.
      */
-    private function activeProductionBranches()
+    private function applyStockOutExclusion($query, array $excludedIds): void
+    {
+        if (empty($excludedIds)) {
+            return;
+        }
+
+        $placeholders = implode(',', array_fill(0, count($excludedIds), '?'));
+        $query->whereRaw(
+            "(COALESCE(stock_outs.branch_id, users.branch_id) IS NULL OR COALESCE(stock_outs.branch_id, users.branch_id) NOT IN ({$placeholders}))",
+            $excludedIds
+        );
+    }
+
+    /**
+     * Active branches excluding IDs in TV_EXCLUDED_BRANCH_IDS.
+     */
+    private function activeProductionBranches(array $excludedIds)
     {
         $query = DB::table('branches')
             ->where('is_active', true)
             ->select('id', 'name');
 
-        foreach ($this->excludedKeywords() as $kw) {
-            $query->whereRaw('LOWER(name) NOT LIKE ?', ['%' . $kw . '%']);
+        if (!empty($excludedIds)) {
+            $query->whereNotIn('id', $excludedIds);
         }
 
         return $query->get();
@@ -703,7 +768,6 @@ class TvDashboardService
 
     /**
      * Format full readable product label strictly from DB brand/name/storage/condition.
-     * Example: brand="iPhone", name="13", storage="128 GB", condition="second" -> "iPhone 13 128GB Second"
      */
     private function formatReadableProductName(?string $brand, ?string $name, ?string $storage, ?string $condition): string
     {
