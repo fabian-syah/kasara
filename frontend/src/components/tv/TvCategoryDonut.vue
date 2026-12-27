@@ -11,11 +11,11 @@ const props = defineProps({
   isDark: { type: Boolean, default: true },
 })
 
-// Calm desaturated sage-lime & slate stops (zero harsh neon glare)
+// Warm amber & neutral stone stops (calm, high legibility, zero neon)
 const palette = computed(() =>
   props.isDark
-    ? ['#8db351', '#5f7d34', '#b4cc8a', '#3d5222', '#7a877e', '#434d46']
-    : ['#4f6d24', '#6d8f38', '#364b19', '#9ab574', '#5c6960', '#96a199']
+    ? ['#d4a04a', '#a67a32', '#e6c583', '#6e5022', '#8a847a', '#4a453e']
+    : ['#8f6218', '#b88435', '#5e3f0f', '#c9a96e', '#6d6558', '#a39b8e']
 )
 
 const chartData = computed(() => ({
@@ -24,7 +24,7 @@ const chartData = computed(() => ({
     {
       data: props.categories.map((c) => Number(c.units || 0)),
       backgroundColor: props.categories.map((_, i) => palette.value[i % palette.value.length]),
-      borderColor: props.isDark ? '#161a17' : '#f4f6f3',
+      borderColor: props.isDark ? '#141412' : '#f6f4ef',
       borderWidth: 3,
       hoverOffset: 4,
     },
@@ -38,10 +38,10 @@ const chartOptions = computed(() => ({
   plugins: {
     legend: { display: false },
     tooltip: {
-      backgroundColor: '#1c211d',
-      borderColor: '#323b34',
+      backgroundColor: '#1a1917',
+      borderColor: '#3a342c',
       borderWidth: 1,
-      bodyColor: '#a3c46c',
+      bodyColor: '#e0b56a',
     },
   },
 }))
@@ -50,11 +50,11 @@ const chartOptions = computed(() => ({
 <template>
   <div
     class="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border p-[clamp(0.45rem,0.95dvh,1.1rem)] transition-colors"
-    :class="isDark ? 'border-[#262d28] bg-[#161a17]' : 'border-[#cbd2c8] bg-[#f4f6f3]'"
+    :class="isDark ? 'border-[#292622] bg-[#141412]' : 'border-[#d6d0c4] bg-[#f6f4ef]'"
   >
     <h2
       class="mb-[clamp(0.25rem,0.6dvh,0.65rem)] shrink-0 text-[clamp(0.65rem,1.4dvh,1.05rem)] font-bold uppercase tracking-[0.16em]"
-      :class="isDark ? 'text-[#9aa59d]' : 'text-[#4a554d]'"
+      :class="isDark ? 'text-[#9c968c]' : 'text-[#595247]'"
     >
       Unit Terjual
     </h2>
@@ -62,7 +62,7 @@ const chartOptions = computed(() => ({
     <div
       v-if="categories.length === 0"
       class="flex flex-1 items-center justify-center text-[clamp(0.75rem,1.4dvh,1.1rem)]"
-      :class="isDark ? 'text-[#6f7a72]' : 'text-[#6f7a72]'"
+      :class="isDark ? 'text-[#6d6860]' : 'text-[#736b5e]'"
     >
       Belum ada data unit
     </div>
@@ -74,13 +74,13 @@ const chartOptions = computed(() => ({
           <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
             <span
               class="font-black tabular-nums leading-none text-[clamp(1rem,3dvh,2.4rem)]"
-              :class="isDark ? 'text-[#e8ece9]' : 'text-[#1a211c]'"
+              :class="isDark ? 'text-[#ebe8e2]' : 'text-[#1e1b16]'"
             >
               {{ totalUnits }}
             </span>
             <span
               class="mt-0.5 text-[clamp(0.55rem,1dvh,0.85rem)] font-semibold uppercase tracking-widest"
-              :class="isDark ? 'text-[#87938a]' : 'text-[#556158]'"
+              :class="isDark ? 'text-[#9c968c]' : 'text-[#595247]'"
             >
               unit
             </span>
@@ -99,12 +99,12 @@ const chartOptions = computed(() => ({
               class="h-2.5 w-2.5 shrink-0 rounded-full"
               :style="{ backgroundColor: palette[i % palette.length] }"
             ></span>
-            <span class="truncate font-semibold" :class="isDark ? 'text-[#d5dcd7]' : 'text-[#1a211c]'">
+            <span class="truncate font-semibold" :class="isDark ? 'text-[#dbd6cc]' : 'text-[#1e1b16]'">
               {{ cat.label }}
             </span>
           </span>
-          <span class="shrink-0 font-bold tabular-nums" :class="isDark ? 'text-[#a3c46c]' : 'text-[#1a211c]'">
-            {{ cat.units }} <span class="font-normal" :class="isDark ? 'text-[#87938a]' : 'text-[#556158]'">unit</span>
+          <span class="shrink-0 font-bold tabular-nums" :class="isDark ? 'text-[#e0b56a]' : 'text-[#1e1b16]'">
+            {{ cat.units }} <span class="font-normal" :class="isDark ? 'text-[#9c968c]' : 'text-[#595247]'">unit</span>
           </span>
         </li>
       </ul>

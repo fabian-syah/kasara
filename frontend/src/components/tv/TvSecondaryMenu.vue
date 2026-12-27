@@ -58,7 +58,7 @@ const monthlyBarData = computed(() => {
       {
         label: 'Omset Harian',
         data: daily.map((d) => Number(d.sales_omset || 0)),
-        backgroundColor: props.isDark ? '#a3e635' : '#84cc16',
+        backgroundColor: props.isDark ? '#d4a04a' : '#8f6218',
         borderRadius: 6,
       },
     ],
@@ -74,7 +74,7 @@ const barOptions = computed(() => ({
       backgroundColor: '#18181b',
       borderColor: '#3f463a',
       borderWidth: 1,
-      bodyColor: '#a3e635',
+      bodyColor: '#e0b56a',
       callbacks: { label: (ctx) => formatRupiah(ctx.parsed.y) },
     },
   },

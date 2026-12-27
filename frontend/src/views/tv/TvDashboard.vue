@@ -7,6 +7,7 @@ import TvCategoryDonut from '../../components/tv/TvCategoryDonut.vue'
 import TvBestSeller from '../../components/tv/TvBestSeller.vue'
 import TvRankingBoard from '../../components/tv/TvRankingBoard.vue'
 import TvSecondaryMenu from '../../components/tv/TvSecondaryMenu.vue'
+import TvFlipText from '../../components/tv/TvFlipText.vue'
 import {
   useTvRealtime,
   getTvToken,
@@ -352,15 +353,15 @@ onUnmounted(() => {
   <div
     v-if="!enrolled"
     class="flex h-[100dvh] w-screen items-center justify-center p-8 select-none overflow-hidden transition-colors"
-    :class="isDark ? 'bg-[#0f1210] text-[#e8ece9]' : 'bg-[#e9ece8] text-[#1a211c]'"
+    :class="isDark ? 'bg-[#0d0d0c] text-[#ebe8e2]' : 'bg-[#edeae3] text-[#1e1b16]'"
   >
     <div
       class="w-full max-w-lg rounded-3xl border p-10 text-center"
-      :class="isDark ? 'border-[#262d28] bg-[#161a17]' : 'border-[#cbd2c8] bg-[#f4f6f3]'"
+      :class="isDark ? 'border-[#292622] bg-[#141412]' : 'border-[#d6d0c4] bg-[#f6f4ef]'"
     >
       <div
         class="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl"
-        :class="isDark ? 'bg-[#8db351] text-[#0f1210]' : 'bg-[#4f6d24] text-[#f4f6f3]'"
+        :class="isDark ? 'bg-[#d4a04a] text-[#14110c]' : 'bg-[#8f6218] text-[#f6f4ef]'"
       >
         <Monitor class="h-9 w-9" />
       </div>
@@ -378,7 +379,7 @@ onUnmounted(() => {
         <button
           type="button"
           class="mt-6 rounded-2xl px-8 py-3 text-base font-black uppercase tracking-wider"
-          :class="isDark ? 'bg-[#8db351] text-[#0f1210] hover:bg-[#9ec264]' : 'bg-[#4f6d24] text-[#f4f6f3] hover:bg-[#5e802c]'"
+          :class="isDark ? 'bg-[#d4a04a] text-[#14110c] hover:bg-[#e0b56a]' : 'bg-[#8f6218] text-[#f6f4ef] hover:bg-[#a67521]'"
           @click="tryAutoEnroll().then((ok) => { if (ok) { realtime.start(); refreshCurrent('enrolled') } })"
         >
           Coba Lagi
@@ -387,22 +388,22 @@ onUnmounted(() => {
     </div>
   </div>
 
-  <!-- Fullscreen 1080p/4K TV Dashboard (100dvh, NO tab bar, NO scroll, default DARK matte, light toggle via hold OK 2s / D) -->
+  <!-- Fullscreen 1080p/4K TV Dashboard (100dvh, NO tab bar, NO scroll, default DARK Solari amber) -->
   <div
     v-else
     class="relative flex h-[100dvh] w-screen flex-col overflow-hidden p-[clamp(0.45rem,1dvh,1.1rem)] select-none transition-colors"
-    :class="isDark ? 'bg-[#0f1210] text-[#e8ece9]' : 'bg-[#e9ece8] text-[#1a211c]'"
+    :class="isDark ? 'bg-[#0d0d0c] text-[#ebe8e2]' : 'bg-[#edeae3] text-[#1e1b16]'"
   >
     <!-- Minimal Header: ALWAYS-visible Period Title + Live/Offline + Clock -->
     <header class="mb-[clamp(0.3rem,0.75dvh,0.8rem)] flex shrink-0 items-center justify-between gap-4">
       <div class="flex items-center gap-3">
         <span
           class="h-2.5 w-2.5 shrink-0 rounded-full"
-          :class="isDark ? 'bg-[#8db351]' : 'bg-[#4f6d24]'"
+          :class="isDark ? 'bg-[#d4a04a]' : 'bg-[#8f6218]'"
         ></span>
         <span
           class="font-black uppercase tracking-[0.14em] text-[clamp(0.75rem,1.6dvh,1.35rem)] leading-none"
-          :class="isDark ? 'text-[#e8ece9]' : 'text-[#1a211c]'"
+          :class="isDark ? 'text-[#ebe8e2]' : 'text-[#1e1b16]'"
         >
           {{ periodTitle }}
         </span>
@@ -412,7 +413,7 @@ onUnmounted(() => {
         <span
           class="inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-bold uppercase tracking-wider"
           :class="realtime.isOnline.value
-            ? (isDark ? 'border-[#4b602f] bg-[#1b2218] text-[#a3c46c]' : 'border-[#9ab574] bg-[#dfe8d2] text-[#1a211c]')
+            ? (isDark ? 'border-[#6b532b] bg-[#1c1812] text-[#e0b56a]' : 'border-[#c4a163] bg-[#efe3c8] text-[#1e1b16]')
             : 'border-red-500/60 bg-red-500/15 text-red-400'"
         >
           <Wifi v-if="realtime.isOnline.value" class="h-3.5 w-3.5" />
@@ -421,49 +422,53 @@ onUnmounted(() => {
         </span>
         <span
           class="font-bold tabular-nums"
-          :class="isDark ? 'text-[#cbd4cd]' : 'text-[#2a332c]'"
+          :class="isDark ? 'text-[#d8d2c7]' : 'text-[#36312a]'"
         >
           {{ clockText }}
         </span>
       </div>
     </header>
 
-    <!-- Main View: UTAMA (100% Sketch Layout, strict fractional rows inside min-h-0 flex-1) -->
+    <!-- Main View: UTAMA (100% Sketch Layout) -->
     <main
       v-if="activeMenuKey === 'dashboard'"
       class="grid min-h-0 flex-1 grid-cols-[minmax(0,2.15fr)_minmax(240px,1fr)] gap-[clamp(0.45rem,1dvh,1.1rem)] overflow-hidden"
     >
       <div class="grid min-h-0 grid-rows-[minmax(0,14fr)_minmax(0,24fr)_minmax(0,26fr)_minmax(0,36fr)] gap-[clamp(0.4rem,0.9dvh,0.95rem)] overflow-hidden">
-        <!-- 1. Total Omset -->
+        <!-- 1. Total Omset with flip animation on value change -->
         <div
           class="flex min-h-0 items-center justify-between overflow-hidden rounded-2xl border px-[clamp(0.8rem,1.6vw,2.2rem)] transition-colors"
-          :class="isDark ? 'border-[#4b602f] bg-[#1b2218]' : 'border-[#9ab574] bg-[#dfe8d2]'"
+          :class="isDark ? 'border-[#6b532b] bg-[#1c1812]' : 'border-[#c4a163] bg-[#efe3c8]'"
         >
           <div class="min-w-0">
             <p
               class="text-[clamp(0.65rem,1.5dvh,1.15rem)] font-bold uppercase tracking-[0.18em]"
-              :class="isDark ? 'text-[#a6b5a9]' : 'text-[#2f3b32]'"
+              :class="isDark ? 'text-[#b3a895]' : 'text-[#3b342b]'"
             >
               Total Omset
             </p>
             <p
               class="mt-0.5 text-[clamp(0.55rem,1.15dvh,0.9rem)] font-semibold uppercase tracking-widest"
-              :class="isDark ? 'text-[#7f8e82]' : 'text-[#4f5d52]'"
+              :class="isDark ? 'text-[#8c8475]' : 'text-[#595247]'"
             >
               {{ mainPeriod === 'today' ? 'Periode 05.00 – 05.00 WIB' : formatMonth(dashboard?.month) }}
             </p>
           </div>
           <p
             class="font-black tabular-nums tracking-tight leading-none text-[clamp(1.6rem,5.2dvh,4.5rem)]"
-            :class="isDark ? 'text-[#a3c46c]' : 'text-[#1a211c]'"
+            :class="isDark ? 'text-[#e0b56a]' : 'text-[#1e1b16]'"
           >
-            {{ formatRupiah(dashboard?.total_omset) }}
+            <TvFlipText :text="formatRupiah(dashboard?.total_omset)" :stagger-ms="16" />
           </p>
         </div>
 
         <!-- 2. Podium Top 3 (Order: 2 — 1 — 3) -->
         <div class="min-h-0 overflow-hidden">
-          <TvPodium :podium="dashboard?.podium || []" :is-dark="isDark" />
+          <TvPodium
+            :podium="dashboard?.podium || []"
+            :is-dark="isDark"
+            :empty-label="mainPeriod === 'today' ? 'Belum ada transaksi hari ini' : 'Belum ada transaksi periode ini'"
+          />
         </div>
 
         <!-- 3. Hourly / Daily Line Chart -->
@@ -510,20 +515,20 @@ onUnmounted(() => {
     <!-- Docked Non-Overlapping Key Hint Strip: shows ONCE on open (8s) or on H / Menu key -->
     <footer
       v-if="showKeyHint"
-      class="mt-[clamp(0.3rem,0.65dvh,0.6rem)] flex shrink-0 items-center justify-center gap-6 rounded-xl border border-[#2c342e] bg-[#161a17] px-5 py-[clamp(0.25rem,0.6dvh,0.5rem)] font-mono text-[clamp(0.62rem,1.25dvh,0.95rem)] text-[#d5dcd7]"
+      class="mt-[clamp(0.3rem,0.65dvh,0.6rem)] flex shrink-0 items-center justify-center gap-6 rounded-xl border border-[#332f29] bg-[#161513] px-5 py-[clamp(0.25rem,0.6dvh,0.5rem)] font-mono text-[clamp(0.62rem,1.25dvh,0.95rem)] text-[#d8d2c7]"
     >
-      <span><strong class="text-[#a3c46c]">← / →</strong> Menu</span>
+      <span><strong class="text-[#e0b56a]">← / →</strong> Menu</span>
       <span>
-        <strong class="text-[#a3c46c]">↑ / ↓</strong>
+        <strong class="text-[#e0b56a]">↑ / ↓</strong>
         {{ activeMenuKey === 'dashboard' ? 'Hari Ini / Bulan Ini / Bulan Lalu' : 'Bulan Ini / Bulan Lalu' }}
       </span>
-      <span><strong class="text-[#a3c46c]">OK</strong> Utama</span>
+      <span><strong class="text-[#e0b56a]">OK</strong> Utama</span>
       <span class="inline-flex items-center gap-1">
-        <Sun v-if="isDark" class="h-3.5 w-3.5 text-[#a3c46c]" />
-        <Moon v-else class="h-3.5 w-3.5 text-[#a3c46c]" />
-        <strong class="text-[#a3c46c]">Tahan OK 2d / D</strong> Tema
+        <Sun v-if="isDark" class="h-3.5 w-3.5 text-[#e0b56a]" />
+        <Moon v-else class="h-3.5 w-3.5 text-[#e0b56a]" />
+        <strong class="text-[#e0b56a]">Tahan OK 2d / D</strong> Tema
       </span>
-      <span><strong class="text-[#a3c46c]">Menu / H</strong> Sembunyikan</span>
+      <span><strong class="text-[#e0b56a]">Menu / H</strong> Sembunyikan</span>
     </footer>
   </div>
 </template>

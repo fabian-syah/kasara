@@ -1,101 +1,116 @@
 <script setup>
+import TvFlipText from './TvFlipText.vue'
+
 const props = defineProps({
   podium: { type: Array, default: () => [] },
   isDark: { type: Boolean, default: true },
+  emptyLabel: { type: String, default: 'Belum ada transaksi hari ini' },
 })
 
 const formatRupiah = (val) => 'Rp ' + Math.round(Number(val || 0)).toLocaleString('id-ID')
 
-const slotMeta = (index) => {
-  // Exact sketch order: 2 (left) — 1 (center, tallest) — 3 (right)
-  if (index === 1) {
+const slotMeta = (item, idx) => {
+  const rank = item?.rank ?? (idx === 1 ? 1 : idx === 0 ? 2 : 3)
+  if (rank === 1) {
     return {
       rank: 1,
       heightClass: 'h-full',
       accentClass: props.isDark
-        ? 'border-[#4b602f] bg-[#1b2218]'
-        : 'border-[#9ab574] bg-[#dfe8d2]',
+        ? 'border-[#6b532b] bg-[#1c1812]'
+        : 'border-[#c4a163] bg-[#efe3c8]',
       badgeClass: props.isDark
-        ? 'bg-[#8db351] text-[#0f1210]'
-        : 'bg-[#4f6d24] text-[#f4f6f3]',
-      numberClass: props.isDark ? 'text-[#a3c46c]' : 'text-[#1a211c]',
+        ? 'bg-[#d4a04a] text-[#14110c]'
+        : 'bg-[#8f6218] text-[#f6f4ef]',
+      numberClass: props.isDark ? 'text-[#e0b56a]' : 'text-[#1e1b16]',
     }
   }
-  if (index === 0) {
+  if (rank === 2) {
     return {
       rank: 2,
-      heightClass: 'h-[91%]',
+      heightClass: 'h-[92%]',
       accentClass: props.isDark
-        ? 'border-[#2c342e] bg-[#161a17]'
-        : 'border-[#cbd2c8] bg-[#f4f6f3]',
+        ? 'border-[#332f29] bg-[#161513]'
+        : 'border-[#d6d0c4] bg-[#f6f4ef]',
       badgeClass: props.isDark
-        ? 'bg-[#cbd4cd] text-[#141815]'
-        : 'bg-[#2a332c] text-[#f4f6f3]',
-      numberClass: props.isDark ? 'text-[#e3e8e4]' : 'text-[#1a211c]',
+        ? 'bg-[#d8d2c7] text-[#141311]'
+        : 'bg-[#36312a] text-[#f6f4ef]',
+      numberClass: props.isDark ? 'text-[#ebe8e2]' : 'text-[#1e1b16]',
     }
   }
   return {
     rank: 3,
-    heightClass: 'h-[85%]',
+    heightClass: 'h-[86%]',
     accentClass: props.isDark
-      ? 'border-[#262d28] bg-[#141815]'
-      : 'border-[#cbd2c8] bg-[#f4f6f3]',
+      ? 'border-[#292622] bg-[#141311]'
+      : 'border-[#d6d0c4] bg-[#f6f4ef]',
     badgeClass: props.isDark
-      ? 'bg-[#47524a] text-[#e8ece9]'
-      : 'bg-[#546158] text-[#f4f6f3]',
-    numberClass: props.isDark ? 'text-[#d0d7d2]' : 'text-[#242c26]',
+      ? 'bg-[#4f483e] text-[#ebe8e2]'
+      : 'bg-[#635b4f] text-[#f6f4ef]',
+    numberClass: props.isDark ? 'text-[#d8d2c7]' : 'text-[#2b2620]',
   }
 }
 </script>
 
 <template>
-  <div class="grid h-full min-h-0 grid-cols-3 items-end gap-[clamp(0.45rem,1vw,1.1rem)] overflow-hidden">
+  <!-- Empty state: never show random 0-revenue branches -->
+  <div
+    v-if="!podium || podium.length === 0"
+    class="flex h-full min-h-0 flex-col items-center justify-center rounded-2xl border px-6 text-center transition-colors"
+    :class="isDark ? 'border-[#292622] bg-[#141412] text-[#9c968c]' : 'border-[#d6d0c4] bg-[#f6f4ef] text-[#595247]'"
+  >
+    <p class="text-[clamp(0.85rem,1.9dvh,1.45rem)] font-bold uppercase tracking-[0.14em]">
+      {{ emptyLabel }}
+    </p>
+  </div>
+
+  <!-- Balanced 2 — 1 — 3 Podium -->
+  <div v-else class="grid h-full min-h-0 grid-cols-3 items-end gap-[clamp(0.5rem,1.1vw,1.15rem)] overflow-hidden">
     <div
-      v-for="(item, idx) in (podium.length === 3 ? podium : [podium[1], podium[0], podium[2]])"
-      :key="item?.id ?? idx"
-      class="relative flex min-h-0 flex-col justify-between gap-0.5 overflow-hidden rounded-2xl border px-[clamp(0.55rem,1vw,1.15rem)] py-[clamp(0.32rem,0.7dvh,0.85rem)] transition-colors"
-      :class="[slotMeta(idx).heightClass, slotMeta(idx).accentClass]"
+      v-for="(item, idx) in podium"
+      :key="item.id"
+      class="relative flex min-h-0 flex-col justify-between gap-[clamp(0.2rem,0.6dvh,0.55rem)] overflow-hidden rounded-2xl border px-[clamp(0.8rem,1.35vw,1.5rem)] py-[clamp(0.55rem,1.1dvh,1.1rem)] transition-colors"
+      :class="[slotMeta(item, idx).heightClass, slotMeta(item, idx).accentClass]"
     >
-      <!-- Watermark rank number -->
+      <!-- Subtle watermark numeral -->
       <span
-        class="pointer-events-none select-none absolute -right-1 -top-2 font-black leading-none"
-        :class="isDark ? 'opacity-[0.06] text-[#e8ece9]' : 'opacity-[0.06] text-[#1a211c]'"
-        style="font-size: clamp(3.5rem, 9dvh, 8.5rem);"
+        class="pointer-events-none select-none absolute right-2 top-1 font-black leading-none"
+        :class="isDark ? 'opacity-[0.06] text-[#ebe8e2]' : 'opacity-[0.06] text-[#1e1b16]'"
+        style="font-size: clamp(3rem, 8dvh, 7.5rem);"
       >
-        {{ slotMeta(idx).rank }}
+        {{ slotMeta(item, idx).rank }}
       </span>
 
-      <!-- Top row: badge aligned cleanly with TOP label -->
+      <!-- Top row: badge + TOP label with generous edge spacing -->
       <div class="relative flex shrink-0 items-center justify-between gap-2">
         <span
-          class="inline-flex h-[clamp(1.25rem,3dvh,2.4rem)] w-[clamp(1.25rem,3dvh,2.4rem)] items-center justify-center rounded-lg font-black leading-none text-[clamp(0.75rem,1.8dvh,1.4rem)]"
-          :class="slotMeta(idx).badgeClass"
+          class="inline-flex h-[clamp(1.35rem,3.2dvh,2.5rem)] w-[clamp(1.35rem,3.2dvh,2.5rem)] items-center justify-center rounded-lg font-black leading-none text-[clamp(0.78rem,1.8dvh,1.4rem)]"
+          :class="slotMeta(item, idx).badgeClass"
         >
-          {{ item?.rank ?? slotMeta(idx).rank }}
+          {{ slotMeta(item, idx).rank }}
         </span>
         <span
-          class="text-[clamp(0.58rem,1.3dvh,0.95rem)] font-bold uppercase tracking-[0.15em] leading-none"
-          :class="isDark ? 'text-[#87938a]' : 'text-[#556158]'"
+          class="text-[clamp(0.6rem,1.3dvh,0.95rem)] font-bold uppercase tracking-[0.16em] leading-none"
+          :class="isDark ? 'text-[#9c968c]' : 'text-[#595247]'"
         >
-          TOP {{ item?.rank ?? slotMeta(idx).rank }}
+          TOP {{ slotMeta(item, idx).rank }}
         </span>
       </div>
 
-      <!-- Bottom block: branch name + full nominal -->
-      <div class="relative flex min-w-0 flex-col justify-end leading-tight">
-        <p
-          class="truncate font-bold uppercase tracking-wide text-[clamp(0.72rem,1.65dvh,1.4rem)]"
-          :class="isDark ? 'text-[#e8ece9]' : 'text-[#1a211c]'"
-        >
-          {{ item?.name || '—' }}
-        </p>
-        <p
-          class="whitespace-nowrap font-black tabular-nums tracking-tight text-[clamp(0.82rem,2.35dvh,1.95rem)] leading-tight"
-          :class="slotMeta(idx).numberClass"
-        >
-          {{ item ? formatRupiah(item.sales_omset) : 'Rp 0' }}
-        </p>
-      </div>
+      <!-- Center branch name (balances card height evenly) -->
+      <p
+        class="relative my-auto truncate font-bold uppercase tracking-wide text-[clamp(0.78rem,1.85dvh,1.55rem)] leading-tight"
+        :class="isDark ? 'text-[#ebe8e2]' : 'text-[#1e1b16]'"
+      >
+        {{ item.name }}
+      </p>
+
+      <!-- Bottom nominal with flip animation on value change -->
+      <p
+        class="relative whitespace-nowrap font-black tabular-nums tracking-tight text-[clamp(0.86rem,2.45dvh,2.05rem)] leading-none"
+        :class="slotMeta(item, idx).numberClass"
+      >
+        <TvFlipText :text="formatRupiah(item.sales_omset)" :stagger-ms="14" />
+      </p>
     </div>
   </div>
 </template>
