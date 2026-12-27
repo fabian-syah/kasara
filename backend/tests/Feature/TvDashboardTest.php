@@ -230,9 +230,18 @@ class TvDashboardTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('online_shop_id')->nullable();
+        });
+
         Schema::create('stock_outs', function (Blueprint $table) {
             $table->id();
             $table->string('category')->nullable();
+            $table->unsignedBigInteger('user_id')->nullable();
+            $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('online_shop_id')->nullable();
             $table->date('reporting_date')->nullable();
             $table->timestamp('created_at')->nullable();
             $table->timestamp('deleted_at')->nullable();
@@ -682,11 +691,6 @@ class TvDashboardTest extends TestCase
     public function test_excluded_branch_ids_from_env_are_consistently_excluded_everywhere(): void
     {
         $this->createMinimalTvSchema();
-        Schema::create('users', function (Blueprint $table) {
-            $table->id();
-            $table->unsignedBigInteger('branch_id')->nullable();
-            $table->unsignedBigInteger('online_shop_id')->nullable();
-        });
         config()->set('kasara.tv_excluded_branch_ids', [69]);
 
         DB::table('branches')->insert([
