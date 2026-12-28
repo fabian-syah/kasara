@@ -18,6 +18,8 @@ import {
   setTvTheme,
   saveTvCache,
   loadTvCache,
+  clearAllTvCache,
+  isTvRevokedError,
   createTvClient,
 } from '../../composables/useTvRealtime'
 
@@ -183,10 +185,13 @@ const fetchDashboard = async (client, periodKey = mainPeriod.value) => {
     saveTvCache(cacheKey, res.data)
     realtime.isOnline.value = true
   } catch (err) {
-    if (err?.response?.status === 401 || err?.response?.status === 403) {
+    if (isTvRevokedError(err)) {
       setTvToken('')
+      clearAllTvCache()
+      dashboard.value = null
+      menuCache.value = {}
       enrolled.value = false
-      enrollError.value = 'Token TV dicabut atau tidak memiliki izin.'
+      enrollError.value = 'Akses dicabut. Perangkat TV ini telah dicabut oleh admin.'
       return
     }
     realtime.isOnline.value = false
@@ -211,9 +216,13 @@ const fetchSecondaryMenu = async (client, menuKey, periodKey) => {
     lastUpdated.value = new Date().toISOString()
     realtime.isOnline.value = true
   } catch (err) {
-    if (err?.response?.status === 401 || err?.response?.status === 403) {
+    if (isTvRevokedError(err)) {
       setTvToken('')
+      clearAllTvCache()
+      dashboard.value = null
+      menuCache.value = {}
       enrolled.value = false
+      enrollError.value = 'Akses dicabut. Perangkat TV ini telah dicabut oleh admin.'
       return
     }
     realtime.isOnline.value = false
@@ -224,9 +233,13 @@ const fetchSecondaryMenu = async (client, menuKey, periodKey) => {
 
 const refreshCurrent = async (reason) => {
   if (!enrolled.value) return
-  if (reason === 'unauthorized') {
+  if (reason === 'tv_revoked') {
     setTvToken('')
+    clearAllTvCache()
+    dashboard.value = null
+    menuCache.value = {}
     enrolled.value = false
+    enrollError.value = 'Akses dicabut. Perangkat TV ini telah dicabut oleh admin.'
     return
   }
   await fetchDashboard(realtime.tvClient, mainPeriod.value)

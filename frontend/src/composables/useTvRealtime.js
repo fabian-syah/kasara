@@ -75,6 +75,25 @@ export function loadTvCache(key) {
   }
 }
 
+export function clearAllTvCache() {
+  try {
+    const keysToRemove = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith(CACHE_KEY_PREFIX)) {
+        keysToRemove.push(k)
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isTvRevokedError(err) {
+  return err?.response?.status === 403 && err?.response?.data?.code === 'tv_revoked'
+}
+
 export function createTvClient() {
   const baseURL = import.meta.env.VITE_API_BASE_URL || '/api'
   const instance = axios.create({ baseURL, timeout: 15000 })
@@ -115,8 +134,8 @@ export function useTvRealtime({ onUpdate, getCurrentPage }) {
       })
       isOnline.value = true
     } catch (err) {
-      if (err?.response?.status === 401 || err?.response?.status === 403) {
-        onUpdate?.('unauthorized')
+      if (isTvRevokedError(err)) {
+        onUpdate?.('tv_revoked')
         return
       }
       isOnline.value = false
@@ -136,9 +155,11 @@ export function useTvRealtime({ onUpdate, getCurrentPage }) {
     sendHeartbeat()
     heartbeatTimer = setInterval(sendHeartbeat, 30000)
 
-    // Connect Reverb if enabled in env
+    // Connect Reverb private channel if enabled in env
     if (import.meta.env.VITE_ENABLE_REVERB === 'true') {
       try {
+        const baseURL = import.meta.env.VITE_API_BASE_URL || '/api'
+        const token = getTvToken()
         window.Pusher = Pusher
         echo = new Echo({
           broadcaster: 'reverb',
@@ -148,9 +169,16 @@ export function useTvRealtime({ onUpdate, getCurrentPage }) {
           wssPort: Number(import.meta.env.VITE_REVERB_PORT || 443),
           forceTLS: (import.meta.env.VITE_REVERB_SCHEME || 'https') === 'https',
           enabledTransports: ['ws', 'wss'],
+          authEndpoint: `${baseURL}/tv/broadcasting/auth`,
+          auth: {
+            headers: {
+              Authorization: token ? `Bearer ${token}` : '',
+              Accept: 'application/json',
+            },
+          },
         })
 
-        echo.channel('tv-dashboard').listen('.tv.updated', () => {
+        echo.private('tv-dashboard').listen('.tv.updated', () => {
           isOnline.value = true
           wsConnected.value = true
           onUpdate?.('reverb')
@@ -180,7 +208,7 @@ export function useTvRealtime({ onUpdate, getCurrentPage }) {
     if (heartbeatTimer) clearInterval(heartbeatTimer)
     if (echo) {
       try {
-        echo.leave('tv-dashboard')
+        echo.leave('private-tv-dashboard')
         echo.disconnect()
       } catch {
         // ignore cleanup errors
