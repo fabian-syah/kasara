@@ -68,8 +68,9 @@ const slotMeta = (item, idx) => {
     <div
       v-for="(item, idx) in podium"
       :key="item.id"
-      class="relative flex min-h-0 flex-col justify-between gap-[clamp(0.2rem,0.6dvh,0.55rem)] overflow-hidden rounded-2xl border px-[clamp(0.8rem,1.35vw,1.5rem)] py-[clamp(0.55rem,1.1dvh,1.1rem)] transition-colors"
+      class="podium-rise relative flex min-h-0 flex-col justify-between gap-[clamp(0.2rem,0.6dvh,0.55rem)] overflow-hidden rounded-2xl border px-[clamp(0.8rem,1.35vw,1.5rem)] py-[clamp(0.55rem,1.1dvh,1.1rem)] transition-colors"
       :class="[slotMeta(item, idx).heightClass, slotMeta(item, idx).accentClass]"
+      :style="{ animationDelay: `${slotMeta(item, idx).rank === 1 ? 120 : slotMeta(item, idx).rank === 2 ? 200 : 280}ms` }"
     >
       <!-- Subtle watermark numeral -->
       <span
@@ -114,3 +115,27 @@ const slotMeta = (item, idx) => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.podium-rise {
+  animation: podium-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center bottom;
+}
+
+@keyframes podium-in {
+  0% {
+    transform: translateY(18px) scale(0.96);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .podium-rise {
+    animation: none !important;
+  }
+}
+</style>

@@ -46,10 +46,13 @@ const loading = ref(false)
 const lastUpdated = ref(loadTvCache('dashboard_today')?.savedAt || null)
 const clockText = ref('')
 const showKeyHint = ref(false)
+const saleDelta = ref(0)
+const saleFlashKey = ref(0)
 
 let idleTimer = null
 let clockTimer = null
 let hintTimer = null
+let deltaTimer = null
 let okHoldTimer = null
 let okHoldTriggered = false
 
@@ -164,6 +167,16 @@ const fetchDashboard = async (client, periodKey = mainPeriod.value) => {
   loading.value = true
   try {
     const res = await client.get('/tv/dashboard', { params: { period: periodKey } })
+    const prevOmset = dashboard.value?.period === periodKey ? Number(dashboard.value?.total_omset || 0) : null
+    const nextOmset = Number(res.data?.total_omset || 0)
+    if (prevOmset !== null && nextOmset > prevOmset) {
+      saleDelta.value = nextOmset - prevOmset
+      saleFlashKey.value++
+      if (deltaTimer) clearTimeout(deltaTimer)
+      deltaTimer = setTimeout(() => {
+        saleDelta.value = 0
+      }, 4500)
+    }
     dashboard.value = res.data
     lastUpdated.value = new Date().toISOString()
     saveTvCache(cacheKey, res.data)
@@ -344,6 +357,7 @@ onUnmounted(() => {
   if (idleTimer) clearTimeout(idleTimer)
   if (clockTimer) clearInterval(clockTimer)
   if (hintTimer) clearTimeout(hintTimer)
+  if (deltaTimer) clearTimeout(deltaTimer)
   if (okHoldTimer) clearTimeout(okHoldTimer)
 })
 </script>
@@ -411,6 +425,13 @@ onUnmounted(() => {
 
       <div class="flex items-center gap-3 font-mono text-[clamp(0.65rem,1.35dvh,1.05rem)] leading-none">
         <span
+          v-if="saleDelta > 0"
+          :key="saleFlashKey"
+          class="delta-pop inline-flex items-center rounded-full border border-[#6b532b] bg-[#1c1812] px-3 py-0.5 font-bold tabular-nums text-[#e0b56a]"
+        >
+          +{{ formatRupiah(saleDelta) }}
+        </span>
+        <span
           class="inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-bold uppercase tracking-wider"
           :class="realtime.isOnline.value
             ? (isDark ? 'border-[#6b532b] bg-[#1c1812] text-[#e0b56a]' : 'border-[#c4a163] bg-[#efe3c8] text-[#1e1b16]')
@@ -429,16 +450,22 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <!-- Main View: UTAMA (100% Sketch Layout) -->
+    <!-- Main View: UTAMA (100% Sketch Layout) with crisp slide transition -->
+    <Transition name="view-slide" mode="out-in">
     <main
       v-if="activeMenuKey === 'dashboard'"
+      :key="`main-${mainPeriod}`"
       class="grid min-h-0 flex-1 grid-cols-[minmax(0,2.15fr)_minmax(240px,1fr)] gap-[clamp(0.45rem,1dvh,1.1rem)] overflow-hidden"
     >
       <div class="grid min-h-0 grid-rows-[minmax(0,14fr)_minmax(0,24fr)_minmax(0,26fr)_minmax(0,36fr)] gap-[clamp(0.4rem,0.9dvh,0.95rem)] overflow-hidden">
-        <!-- 1. Total Omset with flip animation on value change -->
+        <!-- 1. Total Omset with flip animation on value change & one-shot amber flash on new sale -->
         <div
-          class="flex min-h-0 items-center justify-between overflow-hidden rounded-2xl border px-[clamp(0.8rem,1.6vw,2.2rem)] transition-colors"
-          :class="isDark ? 'border-[#6b532b] bg-[#1c1812]' : 'border-[#c4a163] bg-[#efe3c8]'"
+          :key="`hero-${saleFlashKey}`"
+          class="tv-enter-1 flex min-h-0 items-center justify-between overflow-hidden rounded-2xl border px-[clamp(0.8rem,1.6vw,2.2rem)] transition-colors"
+          :class="[
+            isDark ? 'border-[#6b532b] bg-[#1c1812]' : 'border-[#c4a163] bg-[#efe3c8]',
+            saleFlashKey > 0 ? 'sale-flash' : '',
+          ]"
         >
           <div class="min-w-0">
             <p
@@ -502,7 +529,7 @@ onUnmounted(() => {
     </main>
 
     <!-- Secondary Menus (Bulan Ini / Bulan Lalu) -->
-    <main v-else class="min-h-0 flex-1 overflow-hidden">
+    <main v-else :key="`sec-${activeMenuKey}-${secondaryPeriod}`" class="min-h-0 flex-1 overflow-hidden">
       <TvSecondaryMenu
         :menu="activeMenuKey"
         :period="secondaryPeriod"
@@ -511,6 +538,7 @@ onUnmounted(() => {
         :is-dark="isDark"
       />
     </main>
+    </Transition>
 
     <!-- Docked Non-Overlapping Key Hint Strip: shows ONCE on open (8s) or on H / Menu key -->
     <footer
@@ -541,5 +569,74 @@ onUnmounted(() => {
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+
+.view-slide-enter-active,
+.view-slide-leave-active {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+}
+.view-slide-enter-from {
+  transform: translateX(18px) scale(0.99);
+  opacity: 0;
+}
+.view-slide-leave-to {
+  transform: translateX(-18px) scale(0.99);
+  opacity: 0;
+}
+
+.tv-enter-1 {
+  animation: tv-lift 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sale-flash {
+  animation: amber-pulse 0.9s ease-out both;
+}
+
+.delta-pop {
+  animation: delta-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes tv-lift {
+  0% {
+    transform: translateY(12px) scale(0.985);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes amber-pulse {
+  0% {
+    transform: scale(1.012);
+    opacity: 0.88;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes delta-in {
+  0% {
+    transform: translateY(-8px) scale(0.92);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-slide-enter-active,
+  .view-slide-leave-active,
+  .tv-enter-1,
+  .sale-flash,
+  .delta-pop {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 </style>

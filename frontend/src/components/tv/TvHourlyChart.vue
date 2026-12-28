@@ -55,7 +55,7 @@ const chartData = computed(() => ({
 const chartOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
-  animation: { duration: 320 },
+  animation: { duration: 650, easing: 'easeOutQuart' },
   plugins: {
     legend: { display: false },
     tooltip: {

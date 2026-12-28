@@ -36,7 +36,8 @@ const cleanLabel = (name) =>
       <li
         v-for="(item, idx) in items.slice(0, 5)"
         :key="item.name"
-        class="flex min-h-0 items-center justify-between gap-2 overflow-hidden rounded-xl border px-[clamp(0.5rem,0.85vw,1rem)]"
+        class="best-row-in flex min-h-0 items-center justify-between gap-2 overflow-hidden rounded-xl border px-[clamp(0.5rem,0.85vw,1rem)]"
+        :style="{ animationDelay: `${idx * 55}ms` }"
         :class="isDark
           ? (idx === 0 ? 'border-[#6b532b] bg-[#1c1812]' : 'border-[#26231f] bg-[#1a1917]')
           : (idx === 0 ? 'border-[#c4a163] bg-[#efe3c8]' : 'border-[#dad4c9] bg-[#edeae3]')"
@@ -67,3 +68,26 @@ const cleanLabel = (name) =>
     </ul>
   </div>
 </template>
+
+<style scoped>
+.best-row-in {
+  animation: best-slide 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes best-slide {
+  0% {
+    transform: translateX(-14px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .best-row-in {
+    animation: none !important;
+  }
+}
+</style>

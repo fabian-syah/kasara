@@ -35,6 +35,7 @@ const chartOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
   cutout: '66%',
+  animation: { animateRotate: true, animateScale: true, duration: 700, easing: 'easeOutCubic' },
   plugins: {
     legend: { display: false },
     tooltip: {
