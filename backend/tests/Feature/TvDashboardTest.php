@@ -239,6 +239,15 @@ class TvDashboardTest extends TestCase
         Schema::create('stock_outs', function (Blueprint $table) {
             $table->id();
             $table->string('category')->nullable();
+            $table->string('sub_category')->nullable();
+            $table->decimal('selling_price', 18, 2)->default(0);
+            $table->decimal('paid_amount', 18, 2)->default(0);
+            $table->decimal('dp_amount', 18, 2)->default(0);
+            $table->decimal('total_discount', 18, 2)->default(0);
+            $table->text('split_payments')->nullable();
+            $table->text('notes')->nullable();
+            $table->string('sales_account')->nullable();
+            $table->string('receipt_id')->nullable();
             $table->unsignedBigInteger('user_id')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
             $table->unsignedBigInteger('online_shop_id')->nullable();
