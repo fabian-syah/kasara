@@ -15,7 +15,7 @@ if (hasKeystoreProperties) {
 }
 
 android {
-    namespace = "com.kasara.kasara_tv"
+    namespace = "com.kasara.tv"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 

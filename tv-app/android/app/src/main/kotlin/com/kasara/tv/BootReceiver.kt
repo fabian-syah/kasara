@@ -1,4 +1,4 @@
-package com.kasara.kasara_tv
+package com.kasara.tv
 
 import android.content.BroadcastReceiver
 import android.content.Context

@@ -746,12 +746,81 @@ class TvDashboardTest extends TestCase
         $this->assertCount(1, $channels);
         $this->assertInstanceOf(\Illuminate\Broadcasting\PrivateChannel::class, $channels[0]);
         $this->assertSame('private-tv-dashboard', $channels[0]->name);
+        $this->assertInstanceOf(\Illuminate\Contracts\Broadcasting\ShouldBroadcast::class, $event);
+        $this->assertInstanceOf(\Illuminate\Contracts\Events\ShouldDispatchAfterCommit::class, $event);
 
         $payload = $event->broadcastWith();
         $this->assertSame(['reason', 'updated_at'], array_keys($payload));
         $this->assertArrayNotHasKey('total_omset', $payload);
         $this->assertArrayNotHasKey('business_date', $payload);
         $this->assertArrayNotHasKey('branch_id', $payload);
+    }
+
+    public function test_recompute_job_actually_broadcasts_and_logs_broadcast_failure(): void
+    {
+        $this->createMinimalTvSchema();
+        config()->set('queue.default', 'sync');
+        config()->set('broadcasting.default', 'log');
+        config()->set('cache.default', 'array');
+
+        DB::table('branches')->insert([
+            ['id' => 1, 'name' => 'PSTORE BATAM', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+
+        // 1. Run job end-to-end WITHOUT Event::fake() — real Laravel broadcast pipeline runs
+        \Illuminate\Support\Facades\Log::spy();
+
+        $job = new \App\Jobs\RecomputeTvSummaryJob('2026-12-28', 1, 'test_real_broadcast');
+        $job->handle(new TvDashboardService($this->calc));
+
+        // Verify Laravel's LogBroadcaster actually emitted the broadcast on private-tv-dashboard
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('info')
+            ->withArgs(function (string $message): bool {
+                return str_contains($message, 'private-tv-dashboard')
+                    && str_contains($message, 'tv.updated');
+            })
+            ->atLeast()->once();
+
+        // Ensure no broadcast failure warning was logged
+        \Illuminate\Support\Facades\Log::shouldNotHaveReceived('warning', [
+            \Mockery::on(fn (string $msg) => str_contains($msg, 'TV Reverb broadcast failed')),
+            \Mockery::any(),
+        ]);
+
+        // 2. When the broadcast driver throws, job succeeds and logs 'TV Reverb broadcast failed'
+        \Illuminate\Support\Facades\Broadcast::extend('failing_test', function () {
+            return new class extends \Illuminate\Broadcasting\Broadcasters\Broadcaster {
+                public function auth($request)
+                {
+                    return null;
+                }
+
+                public function validAuthenticationResponse($request, $result)
+                {
+                    return null;
+                }
+
+                public function broadcast(array $channels, $event, array $payload = [])
+                {
+                    throw new \RuntimeException('Reverb connection refused');
+                }
+            };
+        });
+        config()->set('broadcasting.connections.failing_test', ['driver' => 'failing_test']);
+        config()->set('broadcasting.default', 'failing_test');
+        app(\Illuminate\Broadcasting\BroadcastManager::class)->forgetDrivers();
+
+        $failingJob = new \App\Jobs\RecomputeTvSummaryJob('2026-12-28', 1, 'test_broadcast_fail');
+        $failingJob->handle(new TvDashboardService($this->calc));
+
+        \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')
+            ->withArgs(function (string $message, array $context): bool {
+                return $message === 'TV Reverb broadcast failed'
+                    && ($context['business_date'] ?? null) === '2026-12-28'
+                    && ($context['branch_id'] ?? null) === 1
+                    && str_contains($context['error'] ?? '', 'Reverb connection refused');
+            })
+            ->once();
     }
 
     public function test_tv_broadcast_auth_endpoint_enforces_tv_token_and_channel_scope(): void
