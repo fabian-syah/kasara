@@ -1,0 +1,537 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../core/tokens.dart';
+import '../state/tv_controller.dart';
+import '../widgets/animations/tv_lottie_badge.dart';
+import 'main_dashboard_screen.dart';
+import 'secondary_menu_screen.dart';
+
+class TvShellScreen extends StatefulWidget {
+  const TvShellScreen({
+    super.key,
+    required this.controller,
+  });
+
+  final TvController controller;
+
+  @override
+  State<TvShellScreen> createState() => _TvShellScreenState();
+}
+
+class _TvShellScreenState extends State<TvShellScreen> {
+  final FocusNode _focusNode = FocusNode(debugLabel: 'tv_shell_focus');
+  Timer? _okHoldTimer;
+  bool _okHoldTriggered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusNode.requestFocus();
+    });
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _okHoldTimer?.cancel();
+    widget.controller.removeListener(_onControllerChanged);
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  bool _isSelectKey(LogicalKeyboardKey key) {
+    return key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.gameButtonA;
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    final c = widget.controller;
+    final key = event.logicalKey;
+
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      c.onUserInteraction();
+    }
+
+    if (event is KeyDownEvent) {
+      if (key == LogicalKeyboardKey.contextMenu ||
+          key == LogicalKeyboardKey.f1 ||
+          key == LogicalKeyboardKey.keyH) {
+        c.toggleHints();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyD) {
+        c.toggleTheme();
+        return KeyEventResult.handled;
+      }
+      if (_isSelectKey(key)) {
+        _okHoldTriggered = false;
+        _okHoldTimer?.cancel();
+        _okHoldTimer = Timer(const Duration(seconds: 2), () {
+          _okHoldTriggered = true;
+          c.toggleTheme();
+        });
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowRight) {
+        c.nextMenu();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowLeft) {
+        c.prevMenu();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowUp) {
+        c.prevPeriod();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowDown) {
+        c.nextPeriod();
+        return KeyEventResult.handled;
+      }
+    } else if (event is KeyUpEvent) {
+      if (_isSelectKey(key)) {
+        _okHoldTimer?.cancel();
+        _okHoldTimer = null;
+        if (!_okHoldTriggered) {
+          c.goHome();
+        }
+        return KeyEventResult.handled;
+      }
+    }
+
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final p = c.palette;
+
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: Scaffold(
+        backgroundColor: p.bgCanvas,
+        body: SizedBox.expand(
+          child: c.isRevoked
+              ? _buildRevokedView(p)
+              : (!c.isEnrolled && c.dashboard == null)
+                  ? _buildEnrollView(c, p)
+                  : _buildDashboardShell(c, p),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRevokedView(TvPalette p) {
+    return Container(
+      color: p.bgCanvas,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(32),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 44),
+          decoration: BoxDecoration(
+            color: p.bgCard,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: const Color(0xFF8B3A3A), width: 1.5),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF8B3A3A).withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Icon(
+                  Icons.block_rounded,
+                  color: Color(0xFFE07A7A),
+                  size: 38,
+                ),
+              ),
+              const SizedBox(height: 22),
+              Text(
+                'AKSES DICABUT',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2.0,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Perangkat TV ini telah dicabut oleh administrator. Hubungi admin untuk mendaftarkan ulang perangkat.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: p.textSecondary,
+                  fontSize: 16,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEnrollView(TvController c, TvPalette p) {
+    return Container(
+      color: p.bgCanvas,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(32),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 540),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 38, vertical: 42),
+          decoration: BoxDecoration(
+            color: p.bgCard,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: p.border),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: p.badgeBg,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(Icons.tv_rounded, color: p.badgeText, size: 36),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'KASARA TV',
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 2.2,
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (c.isEnrolling || c.isLoading) ...[
+                TvLottieBadge.loading(width: 60, height: 22, color: p.accent),
+                const SizedBox(height: 10),
+                Text(
+                  'Mendaftarkan perangkat TV...',
+                  style: TextStyle(color: p.textSecondary, fontSize: 15),
+                ),
+              ] else ...[
+                Text(
+                  c.enrollError.isNotEmpty
+                      ? c.enrollError
+                      : 'Gagal terhubung ke server untuk pendaftaran TV.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Color(0xFFE07A7A),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: () => c.enroll(),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.badgeBg,
+                    foregroundColor: p.badgeText,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: const Text(
+                    'COBA LAGI',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDashboardShell(TvController c, TvPalette p) {
+    final screenSize = MediaQuery.sizeOf(context);
+    final safeX = TvSpacing.safeX(screenSize);
+    final safeY = TvSpacing.safeY(screenSize);
+    final gap = TvSpacing.gap(screenSize);
+    final pad = TvSpacing.pad(screenSize);
+    final rowGap = TvSpacing.rowGap(screenSize);
+
+    final hasDataForCurrentView = c.activeMenu == 'dashboard'
+        ? c.dashboard != null
+        : c.currentMenuPayload != null;
+    final showInitialLoading = !hasDataForCurrentView && c.isLoading;
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: safeX, vertical: safeY),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildTopStatusBar(c, p, screenSize),
+          SizedBox(height: gap),
+          Expanded(
+            child: showInitialLoading
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TvLottieBadge.loading(
+                          width: 72,
+                          height: 28,
+                          color: p.accent,
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          'Memuat data TV...',
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: (screenSize.height * 0.022).clamp(13.0, 22.0),
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 240),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    child: c.activeMenu == 'dashboard'
+                        ? MainDashboardScreen(
+                            key: ValueKey('main-${c.mainPeriod}'),
+                            dashboard: c.dashboard,
+                            mainPeriod: c.mainPeriod,
+                            palette: p,
+                            saleFlashCount: c.saleFlashCount,
+                            gap: gap,
+                            pad: pad,
+                            rowGap: rowGap,
+                          )
+                        : SecondaryMenuScreen(
+                            key: ValueKey(
+                              'sec-${c.activeMenu}-${c.secondaryPeriod}',
+                            ),
+                            controller: c,
+                          ),
+                  ),
+          ),
+          if (c.showHints) ...[
+            SizedBox(height: gap * 0.8),
+            _buildHintBar(c, p, screenSize),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTopStatusBar(TvController c, TvPalette p, Size screenSize) {
+    final titleSize = (screenSize.height * 0.022).clamp(12.0, 22.0);
+    final metaSize = (screenSize.height * 0.017).clamp(10.0, 17.0);
+    final offlineText = c.offlineBannerText;
+
+    return Row(
+      children: [
+        Container(
+          width: (titleSize * 0.55).clamp(8.0, 12.0),
+          height: (titleSize * 0.55).clamp(8.0, 12.0),
+          decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            c.displayPeriodTitle.toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: p.textPrimary,
+              fontSize: titleSize,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1.8,
+              height: 1.0,
+            ),
+          ),
+        ),
+        if (c.lastSaleDelta > 0) ...[
+          Container(
+            margin: const EdgeInsets.only(right: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            decoration: BoxDecoration(
+              color: p.bgHero,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: p.borderHero),
+            ),
+            child: Text(
+              '+${formatRupiah(c.lastSaleDelta)}',
+              style: TextStyle(
+                color: p.accentBright,
+                fontSize: metaSize,
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                height: 1.0,
+              ),
+            ),
+          ),
+        ],
+        if (!c.isOnline && offlineText != null && offlineText.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            decoration: BoxDecoration(
+              color: const Color(0xFF7A2D2D).withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: const Color(0xFFE07A7A).withValues(alpha: 0.6),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.wifi_off_rounded,
+                  color: Color(0xFFE07A7A),
+                  size: 14,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  offlineText,
+                  style: TextStyle(
+                    color: const Color(0xFFE07A7A),
+                    fontSize: metaSize,
+                    fontWeight: FontWeight.w700,
+                    height: 1.0,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          Container(
+            margin: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: p.bgHero,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: p.borderHero),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TvLottieBadge.livePulse(
+                  width: (metaSize * 1.25).clamp(14.0, 22.0),
+                  height: (metaSize * 1.25).clamp(14.0, 22.0),
+                  color: p.accent,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  c.wsConnected ? 'LIVE' : 'ONLINE',
+                  style: TextStyle(
+                    color: p.isDark ? p.accentBright : p.textPrimary,
+                    fontSize: metaSize,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.2,
+                    height: 1.0,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        Text(
+          c.clockWib,
+          style: TextStyle(
+            color: p.isDark ? const Color(0xFFD8D2C7) : const Color(0xFF36312A),
+            fontSize: metaSize,
+            fontWeight: FontWeight.w800,
+            fontFeatures: const [FontFeature.tabularFigures()],
+            height: 1.0,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHintBar(TvController c, TvPalette p, Size screenSize) {
+    final hintSize = (screenSize.height * 0.0155).clamp(10.0, 15.0);
+    final periodHint = c.activeMenu == 'dashboard'
+        ? 'Hari Ini / Bulan Ini / Bulan Lalu'
+        : 'Bulan Ini / Bulan Lalu';
+
+    Widget item(String keyLabel, String desc) {
+      return RichText(
+        text: TextSpan(
+          style: TextStyle(
+            fontSize: hintSize,
+            color: p.isDark ? const Color(0xFFD8D2C7) : p.textSecondary,
+          ),
+          children: [
+            TextSpan(
+              text: '$keyLabel ',
+              style: TextStyle(
+                color: p.isDark ? p.accentBright : p.accent,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            TextSpan(text: desc),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: 18,
+        vertical: (screenSize.height * 0.009).clamp(6.0, 12.0),
+      ),
+      decoration: BoxDecoration(
+        color: p.isDark ? const Color(0xFF161513) : p.bgCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: p.isDark ? const Color(0xFF332F29) : p.border,
+        ),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 24,
+        runSpacing: 4,
+        children: [
+          item('← / →', 'Menu'),
+          item('↑ / ↓', periodHint),
+          item('OK', 'Utama'),
+          item('Tahan OK 2d / D', c.isDark ? 'Tema Terang' : 'Tema Gelap'),
+          item('Menu / H', 'Sembunyikan'),
+        ],
+      ),
+    );
+  }
+}
