@@ -9,11 +9,12 @@ defineProps({
 
 <template>
   <div
-    class="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border p-[clamp(0.45rem,0.95dvh,1.1rem)] transition-colors"
+    class="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border transition-colors"
     :class="isDark ? 'border-[#292622] bg-[#141412]' : 'border-[#d6d0c4] bg-[#f6f4ef]'"
+    style="padding: calc(var(--tv-pad) * 0.85) var(--tv-pad); gap: calc(var(--tv-row-gap) * 1.8);"
   >
     <h2
-      class="mb-[clamp(0.25rem,0.6dvh,0.65rem)] shrink-0 text-[clamp(0.65rem,1.4dvh,1.05rem)] font-bold uppercase tracking-[0.16em]"
+      class="shrink-0 text-[clamp(0.65rem,1.4dvh,1.05rem)] font-bold uppercase tracking-[0.16em]"
       :class="isDark ? 'text-[#9c968c]' : 'text-[#595247]'"
     >
       Best Seller
@@ -27,12 +28,16 @@ defineProps({
       Belum ada data produk
     </div>
 
-    <ul v-else class="grid min-h-0 flex-1 grid-rows-5 gap-[clamp(0.2rem,0.45dvh,0.45rem)] overflow-hidden">
+    <ul v-else class="grid min-h-0 flex-1 grid-rows-5 overflow-hidden" style="gap: var(--tv-row-gap);">
       <li
         v-for="(item, idx) in items.slice(0, 5)"
         :key="item.name"
-        class="best-row-in flex min-h-0 items-center justify-between gap-2 overflow-hidden rounded-xl border px-[clamp(0.5rem,0.85vw,1rem)]"
-        :style="{ animationDelay: `${idx * 55}ms` }"
+        class="best-row-in flex min-h-0 items-center justify-between gap-3 overflow-hidden rounded-xl border"
+        :style="{
+          animationDelay: `${idx * 55}ms`,
+          paddingLeft: 'calc(var(--tv-pad) * 0.75)',
+          paddingRight: 'calc(var(--tv-pad) * 0.75)',
+        }"
         :class="isDark
           ? (idx === 0 ? 'border-[#6b532b] bg-[#1c1812]' : 'border-[#26231f] bg-[#1a1917]')
           : (idx === 0 ? 'border-[#c4a163] bg-[#efe3c8]' : 'border-[#dad4c9] bg-[#edeae3]')"

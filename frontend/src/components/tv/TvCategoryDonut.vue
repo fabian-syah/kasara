@@ -50,11 +50,12 @@ const chartOptions = computed(() => ({
 
 <template>
   <div
-    class="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border p-[clamp(0.45rem,0.95dvh,1.1rem)] transition-colors"
+    class="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border transition-colors"
     :class="isDark ? 'border-[#292622] bg-[#141412]' : 'border-[#d6d0c4] bg-[#f6f4ef]'"
+    style="padding: calc(var(--tv-pad) * 0.85) var(--tv-pad); gap: calc(var(--tv-row-gap) * 1.8);"
   >
     <h2
-      class="mb-[clamp(0.25rem,0.6dvh,0.65rem)] shrink-0 text-[clamp(0.65rem,1.4dvh,1.05rem)] font-bold uppercase tracking-[0.16em]"
+      class="shrink-0 text-[clamp(0.65rem,1.4dvh,1.05rem)] font-bold uppercase tracking-[0.16em]"
       :class="isDark ? 'text-[#9c968c]' : 'text-[#595247]'"
     >
       Unit Terjual

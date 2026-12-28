@@ -1,4 +1,12 @@
-// Single source of truth for TV Dashboard amber palette tokens, formatters, and shared helpers.
+// Single source of truth for TV Dashboard amber palette tokens, spacing tokens, formatters, and shared helpers.
+
+export const TV_SPACING_VARS = {
+  '--tv-safe-x': 'clamp(16px, 2.5vw, 96px)',
+  '--tv-safe-y': 'clamp(14px, 2.5vh, 54px)',
+  '--tv-gap': 'clamp(8px, 1.4vmin, 30px)',
+  '--tv-pad': 'clamp(10px, 1.8vmin, 36px)',
+  '--tv-row-gap': 'clamp(2px, 0.5vmin, 10px)',
+}
 
 export function getTvPalette(isDark) {
   if (isDark) {

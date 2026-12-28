@@ -104,10 +104,11 @@ const chartOptions = computed(() => ({
 
 <template>
   <div
-    class="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border px-[clamp(0.75rem,1.2vw,1.25rem)] py-[clamp(0.45rem,0.85dvh,0.95rem)] transition-colors"
+    class="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border transition-colors"
     :class="isDark ? 'border-[#292622] bg-[#141412]' : 'border-[#d6d0c4] bg-[#f6f4ef]'"
+    style="padding: calc(var(--tv-pad) * 0.75) var(--tv-pad); gap: calc(var(--tv-row-gap) * 1.4);"
   >
-    <div class="mb-1 flex shrink-0 items-center justify-between">
+    <div class="flex shrink-0 items-center justify-between gap-2">
       <h2
         class="text-[clamp(0.68rem,1.4dvh,1.05rem)] font-bold uppercase tracking-[0.16em]"
         :class="isDark ? 'text-[#9c968c]' : 'text-[#595247]'"

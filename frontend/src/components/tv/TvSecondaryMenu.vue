@@ -37,8 +37,11 @@ const updateHeight = () => {
 }
 
 const rowsPerCol = computed(() => {
-  const usable = Math.max(240, viewportHeight.value - (props.menu === 'angkat_barang' ? 300 : 190))
-  return Math.max(6, Math.min(20, Math.floor(usable / 40)))
+  // Reserve 2.5% top+bottom safe area + header + card padding; reduce row count instead of shrinking text
+  const safeY = Math.min(54, Math.max(14, viewportHeight.value * 0.025)) * 2
+  const headerAndChrome = props.menu === 'angkat_barang' ? 270 : 165
+  const usable = Math.max(200, viewportHeight.value - safeY - headerAndChrome)
+  return Math.max(5, Math.min(18, Math.floor(usable / 44)))
 })
 
 const pageSize = computed(() => rowsPerCol.value * 2)
@@ -129,11 +132,15 @@ const barOptions = computed(() => ({
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col gap-[clamp(0.5rem,1dvh,1rem)] overflow-hidden">
+  <div class="flex h-full min-h-0 flex-col overflow-hidden" style="gap: var(--tv-gap);">
     <!-- Header -->
     <div
-      class="flex shrink-0 items-center justify-between rounded-2xl border px-[clamp(0.9rem,1.5vw,1.6rem)] py-[clamp(0.55rem,0.9dvh,1rem)]"
-      :style="{ backgroundColor: tokens.bgCard, borderColor: tokens.border }"
+      class="flex shrink-0 items-center justify-between gap-4 rounded-2xl border"
+      :style="{
+        backgroundColor: tokens.bgCard,
+        borderColor: tokens.border,
+        padding: 'calc(var(--tv-pad) * 0.7) var(--tv-pad)',
+      }"
     >
       <div>
         <p
@@ -274,8 +281,14 @@ const barOptions = computed(() => ({
       </div>
 
       <div
-        class="grid min-h-0 flex-1 grid-cols-2 content-start gap-x-4 gap-y-1.5 overflow-hidden rounded-2xl border p-4"
-        :style="{ backgroundColor: tokens.bgCard, borderColor: tokens.border }"
+        class="grid min-h-0 flex-1 grid-cols-2 content-start overflow-hidden rounded-2xl border"
+        :style="{
+          backgroundColor: tokens.bgCard,
+          borderColor: tokens.border,
+          padding: 'var(--tv-pad)',
+          columnGap: 'var(--tv-gap)',
+          rowGap: 'var(--tv-row-gap)',
+        }"
       >
         <div
           v-for="b in visibleAngkatBranches"
@@ -299,8 +312,14 @@ const barOptions = computed(() => ({
     <!-- 4. Branch Summary (ALL branches paginated dynamically, ZERO clipping) -->
     <div
       v-else-if="menu === 'branch_summary'"
-      class="grid min-h-0 flex-1 grid-cols-2 content-start gap-x-4 gap-y-1 overflow-hidden rounded-2xl border p-4 font-mono"
-      :style="{ backgroundColor: tokens.bgCard, borderColor: tokens.border }"
+      class="grid min-h-0 flex-1 grid-cols-2 content-start overflow-hidden rounded-2xl border font-mono"
+      :style="{
+        backgroundColor: tokens.bgCard,
+        borderColor: tokens.border,
+        padding: 'var(--tv-pad)',
+        columnGap: 'var(--tv-gap)',
+        rowGap: 'var(--tv-row-gap)',
+      }"
     >
       <div
         v-for="b in visibleBranches"

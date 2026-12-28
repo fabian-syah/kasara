@@ -8,6 +8,7 @@ import TvBestSeller from '../../components/tv/TvBestSeller.vue'
 import TvRankingBoard from '../../components/tv/TvRankingBoard.vue'
 import TvSecondaryMenu from '../../components/tv/TvSecondaryMenu.vue'
 import TvFlipText from '../../components/tv/TvFlipText.vue'
+import { TV_SPACING_VARS } from '../../components/tv/tvTokens'
 import {
   useTvRealtime,
   getTvToken,
@@ -405,11 +406,16 @@ onUnmounted(() => {
   <!-- Fullscreen 1080p/4K TV Dashboard (100dvh, NO tab bar, NO scroll, default DARK Solari amber) -->
   <div
     v-else
-    class="relative flex h-[100dvh] w-screen flex-col overflow-hidden p-[clamp(0.45rem,1dvh,1.1rem)] select-none transition-colors"
+    class="relative flex h-[100dvh] w-screen flex-col overflow-hidden select-none transition-colors"
     :class="isDark ? 'bg-[#0d0d0c] text-[#ebe8e2]' : 'bg-[#edeae3] text-[#1e1b16]'"
+    :style="{
+      ...TV_SPACING_VARS,
+      padding: 'var(--tv-safe-y) var(--tv-safe-x)',
+      gap: 'var(--tv-gap)',
+    }"
   >
     <!-- Minimal Header: ALWAYS-visible Period Title + Live/Offline + Clock -->
-    <header class="mb-[clamp(0.3rem,0.75dvh,0.8rem)] flex shrink-0 items-center justify-between gap-4">
+    <header class="flex shrink-0 items-center justify-between gap-4">
       <div class="flex items-center gap-3">
         <span
           class="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -455,17 +461,22 @@ onUnmounted(() => {
     <main
       v-if="activeMenuKey === 'dashboard'"
       :key="`main-${mainPeriod}`"
-      class="grid min-h-0 flex-1 grid-cols-[minmax(0,2.15fr)_minmax(240px,1fr)] gap-[clamp(0.45rem,1dvh,1.1rem)] overflow-hidden"
+      class="grid min-h-0 flex-1 grid-cols-[minmax(0,2.15fr)_minmax(240px,1fr)] overflow-hidden"
+      style="gap: var(--tv-gap);"
     >
-      <div class="grid min-h-0 grid-rows-[minmax(0,14fr)_minmax(0,24fr)_minmax(0,26fr)_minmax(0,36fr)] gap-[clamp(0.4rem,0.9dvh,0.95rem)] overflow-hidden">
+      <div
+        class="grid min-h-0 grid-rows-[minmax(0,14fr)_minmax(0,24fr)_minmax(0,26fr)_minmax(0,36fr)] overflow-hidden"
+        style="gap: var(--tv-gap);"
+      >
         <!-- 1. Total Omset with flip animation on value change & one-shot amber flash on new sale -->
         <div
           :key="`hero-${saleFlashKey}`"
-          class="tv-enter-1 flex min-h-0 items-center justify-between overflow-hidden rounded-2xl border px-[clamp(0.8rem,1.6vw,2.2rem)] transition-colors"
+          class="tv-enter-1 flex min-h-0 items-center justify-between gap-4 overflow-hidden rounded-2xl border transition-colors"
           :class="[
             isDark ? 'border-[#6b532b] bg-[#1c1812]' : 'border-[#c4a163] bg-[#efe3c8]',
             saleFlashKey > 0 ? 'sale-flash' : '',
           ]"
+          style="padding: calc(var(--tv-pad) * 0.75) calc(var(--tv-pad) * 1.15);"
         >
           <div class="min-w-0">
             <p
@@ -508,7 +519,7 @@ onUnmounted(() => {
         </div>
 
         <!-- 4. Bottom Row: Donut + Best Seller -->
-        <div class="grid min-h-0 grid-cols-2 gap-[clamp(0.4rem,0.9dvh,0.95rem)] overflow-hidden">
+        <div class="grid min-h-0 grid-cols-2 overflow-hidden" style="gap: var(--tv-gap);">
           <TvCategoryDonut
             :categories="dashboard?.categories || []"
             :total-units="dashboard?.total_units || 0"
@@ -543,7 +554,8 @@ onUnmounted(() => {
     <!-- Docked Non-Overlapping Key Hint Strip: shows ONCE on open (8s) or on H / Menu key -->
     <footer
       v-if="showKeyHint"
-      class="mt-[clamp(0.3rem,0.65dvh,0.6rem)] flex shrink-0 items-center justify-center gap-6 rounded-xl border border-[#332f29] bg-[#161513] px-5 py-[clamp(0.25rem,0.6dvh,0.5rem)] font-mono text-[clamp(0.62rem,1.25dvh,0.95rem)] text-[#d8d2c7]"
+      class="flex shrink-0 items-center justify-center gap-6 rounded-xl border border-[#332f29] bg-[#161513] px-5 font-mono text-[clamp(0.62rem,1.25dvh,0.95rem)] text-[#d8d2c7]"
+      style="padding-top: calc(var(--tv-pad) * 0.45); padding-bottom: calc(var(--tv-pad) * 0.45);"
     >
       <span><strong class="text-[#e0b56a]">← / →</strong> Menu</span>
       <span>

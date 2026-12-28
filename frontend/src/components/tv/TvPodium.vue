@@ -64,13 +64,16 @@ const slotMeta = (item, idx) => {
   </div>
 
   <!-- Balanced 2 — 1 — 3 Podium -->
-  <div v-else class="grid h-full min-h-0 grid-cols-3 items-end gap-[clamp(0.5rem,1.1vw,1.15rem)] overflow-hidden">
+  <div v-else class="grid h-full min-h-0 grid-cols-3 items-end overflow-hidden" style="gap: var(--tv-gap);">
     <div
       v-for="(item, idx) in podium"
       :key="item.id"
-      class="podium-rise relative flex min-h-0 flex-col justify-between gap-[clamp(0.2rem,0.6dvh,0.55rem)] overflow-hidden rounded-2xl border px-[clamp(0.8rem,1.35vw,1.5rem)] py-[clamp(0.55rem,1.1dvh,1.1rem)] transition-colors"
+      class="podium-rise relative flex min-h-0 flex-col justify-between gap-[clamp(0.2rem,0.6dvh,0.55rem)] overflow-hidden rounded-2xl border transition-colors"
       :class="[slotMeta(item, idx).heightClass, slotMeta(item, idx).accentClass]"
-      :style="{ animationDelay: `${slotMeta(item, idx).rank === 1 ? 120 : slotMeta(item, idx).rank === 2 ? 200 : 280}ms` }"
+      :style="{
+        padding: 'calc(var(--tv-pad) * 0.7) var(--tv-pad)',
+        animationDelay: `${slotMeta(item, idx).rank === 1 ? 120 : slotMeta(item, idx).rank === 2 ? 200 : 280}ms`,
+      }"
     >
       <!-- Subtle watermark numeral -->
       <span

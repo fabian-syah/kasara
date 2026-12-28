@@ -47,12 +47,14 @@ onUnmounted(() => {
 <template>
   <!-- Solari / Airport departures board: strictly RANK | CABANG | OMSET, 20 rows, split-flap on page change -->
   <div
-    class="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border px-[clamp(0.5rem,0.85vw,1rem)] py-[clamp(0.4rem,0.75dvh,0.85rem)] transition-colors"
+    class="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border transition-colors"
     :class="isDark ? 'border-[#292622] bg-[#0f0e0c]' : 'border-[#d6d0c4] bg-[#f6f4ef]'"
+    style="padding: calc(var(--tv-pad) * 0.75) var(--tv-pad); gap: var(--tv-row-gap);"
   >
     <div
-      class="mb-[clamp(0.2rem,0.45dvh,0.5rem)] flex shrink-0 items-center justify-between gap-2 border-b pb-[clamp(0.2rem,0.45dvh,0.5rem)]"
+      class="flex shrink-0 items-center justify-between gap-3 border-b"
       :class="isDark ? 'border-[#26231f]' : 'border-[#dad4c9]'"
+      style="padding-bottom: calc(var(--tv-row-gap) * 1.6);"
     >
       <h2
         class="font-mono text-[clamp(0.66rem,1.4dvh,1.1rem)] font-bold uppercase tracking-[0.18em]"
@@ -61,7 +63,7 @@ onUnmounted(() => {
         All Ranking Cabang
       </h2>
       <span
-        class="rounded-md px-2 py-0.5 font-mono text-[clamp(0.58rem,1.2dvh,0.9rem)] font-bold"
+        class="rounded-md px-2.5 py-0.5 font-mono text-[clamp(0.58rem,1.2dvh,0.9rem)] font-bold"
         :class="isDark ? 'bg-[#211c14] text-[#e0b56a]' : 'bg-[#efe3c8] text-[#1e1b16]'"
       >
         {{ currentPage + 1 }}/{{ totalPages }}
@@ -69,7 +71,7 @@ onUnmounted(() => {
     </div>
 
     <div
-      class="mb-[clamp(0.15rem,0.3dvh,0.35rem)] grid shrink-0 grid-cols-[2.8rem_1fr_auto] gap-2 px-1 font-mono text-[clamp(0.58rem,1.1dvh,0.9rem)] uppercase tracking-[0.16em]"
+      class="grid shrink-0 grid-cols-[2.8rem_1fr_auto] gap-3 px-2 font-mono text-[clamp(0.58rem,1.1dvh,0.9rem)] uppercase tracking-[0.16em]"
       :class="isDark ? 'text-[#8a847a]' : 'text-[#595247]'"
     >
       <span>Rank</span>
@@ -79,12 +81,13 @@ onUnmounted(() => {
 
     <div
       :key="pageFlipKey"
-      class="grid min-h-0 flex-1 grid-rows-[repeat(20,minmax(0,1fr))] gap-[2px] overflow-hidden"
+      class="grid min-h-0 flex-1 grid-rows-[repeat(20,minmax(0,1fr))] overflow-hidden"
+      style="gap: var(--tv-row-gap);"
     >
       <div
         v-for="(row, i) in visibleRows"
         :key="row ? `r-${pageFlipKey}-${row.id}` : `empty-${pageFlipKey}-${i}`"
-        class="relative grid min-h-0 grid-cols-[2.8rem_1fr_auto] items-center gap-2 overflow-hidden rounded border px-1.5 font-mono"
+        class="relative grid min-h-0 grid-cols-[2.8rem_1fr_auto] items-center gap-3 overflow-hidden rounded border px-2 font-mono"
         :class="[
           pageFlipKey > 0 ? 'solari-row-enter' : '',
           isDark
