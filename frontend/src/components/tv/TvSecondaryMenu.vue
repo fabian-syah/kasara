@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { Bar } from 'vue-chartjs'
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip } from 'chart.js'
 import {
@@ -30,60 +30,97 @@ const titleMap = {
   branch_summary: 'Rangkuman Per Cabang',
 }
 
-// Dynamic rows per column based on viewport height so NO row is ever clipped at 1920x935, 1080p, 720p, 4K
-const viewportHeight = ref(typeof window !== 'undefined' ? window.innerHeight : 900)
-const updateHeight = () => {
-  viewportHeight.value = window.innerHeight
+// Measure actual list container height via ResizeObserver (never guess from window.innerHeight)
+const listBoxRef = ref(null)
+const containerHeight = ref(0)
+let resizeObserver = null
+
+const measureContainer = () => {
+  const el = listBoxRef.value
+  if (!el) return
+  const h = el.clientHeight
+  if (h > 0) containerHeight.value = h
 }
 
+const isListMenu = computed(() =>
+  props.menu === 'branch_summary' || props.menu === 'angkat_barang' || props.menu === 'best_product'
+)
+
+// Target tall, readable row height (~60-72px at 1080p, scaled smoothly for 720p/4K)
 const rowsPerCol = computed(() => {
-  // Reserve 2.5% top+bottom safe area + header + card padding; reduce row count instead of shrinking text
-  const safeY = Math.min(54, Math.max(14, viewportHeight.value * 0.025)) * 2
-  const headerAndChrome = props.menu === 'angkat_barang' ? 270 : 165
-  const usable = Math.max(200, viewportHeight.value - safeY - headerAndChrome)
-  return Math.max(5, Math.min(18, Math.floor(usable / 44)))
+  const h = containerHeight.value
+  if (h <= 0) return 6
+  const vmin = Math.min(window.innerWidth || 1920, window.innerHeight || 1080) / 100
+  const rowGap = Math.max(6, Math.min(22, vmin * 1.0))
+  const targetRowH = Math.max(48, Math.min(115, (window.innerHeight || 1080) * 0.072))
+  return Math.max(4, Math.min(12, Math.floor((h + rowGap) / (targetRowH + rowGap))))
 })
 
 const pageSize = computed(() => rowsPerCol.value * 2)
 const activePage = ref(0)
 let rotateTimer = null
 
-const allBranches = computed(() => (props.menu === 'branch_summary' ? (props.payload?.data || []) : []))
+const allBestProducts = computed(() => (props.menu === 'best_product' ? (props.payload?.data || []) : []))
 const allAngkatBranches = computed(() => (props.menu === 'angkat_barang' ? (props.payload?.data?.branches || []) : []))
+const allBranches = computed(() => (props.menu === 'branch_summary' ? (props.payload?.data || []) : []))
 
-const activeListLength = computed(() => {
-  if (props.menu === 'branch_summary') return allBranches.value.length
-  if (props.menu === 'angkat_barang') return allAngkatBranches.value.length
-  return 0
+const activeItems = computed(() => {
+  if (props.menu === 'best_product') return allBestProducts.value
+  if (props.menu === 'angkat_barang') return allAngkatBranches.value
+  if (props.menu === 'branch_summary') return allBranches.value
+  return []
 })
 
-const totalPages = computed(() => Math.max(1, Math.ceil(activeListLength.value / pageSize.value)))
+const totalPages = computed(() => Math.max(1, Math.ceil(activeItems.value.length / pageSize.value)))
 
-const visibleBranches = computed(() => {
+const visibleItems = computed(() => {
   const start = activePage.value * pageSize.value
-  return allBranches.value.slice(start, start + pageSize.value)
+  return activeItems.value.slice(start, start + pageSize.value)
 })
 
-const visibleAngkatBranches = computed(() => {
-  const start = activePage.value * pageSize.value
-  return allAngkatBranches.value.slice(start, start + pageSize.value)
-})
+// Pad trailing empty slots so the final page keeps identical row height, aligned to the top
+const emptySlots = computed(() => Math.max(0, pageSize.value - visibleItems.value.length))
 
-watch(() => [props.menu, props.period, pageSize.value], () => {
+const gridStyle = computed(() => ({
+  gridTemplateRows: `repeat(${rowsPerCol.value}, minmax(0, 1fr))`,
+  columnGap: 'var(--tv-gap)',
+  rowGap: 'clamp(6px, 1vmin, 22px)',
+}))
+
+watch(() => [props.menu, props.period], async () => {
   activePage.value = 0
+  await nextTick()
+  attachObserver()
+  measureContainer()
 })
 
-onMounted(() => {
-  window.addEventListener('resize', updateHeight)
+watch(pageSize, () => {
+  if (activePage.value >= totalPages.value) activePage.value = 0
+})
+
+const attachObserver = () => {
+  if (resizeObserver) {
+    resizeObserver.disconnect()
+  }
+  if (typeof ResizeObserver !== 'undefined' && listBoxRef.value) {
+    resizeObserver = new ResizeObserver(() => measureContainer())
+    resizeObserver.observe(listBoxRef.value)
+  }
+}
+
+onMounted(async () => {
+  await nextTick()
+  attachObserver()
+  measureContainer()
   rotateTimer = setInterval(() => {
-    if ((props.menu === 'branch_summary' || props.menu === 'angkat_barang') && totalPages.value > 1) {
+    if (isListMenu.value && totalPages.value > 1) {
       activePage.value = (activePage.value + 1) % totalPages.value
     }
   }, 10000)
 })
 
 onUnmounted(() => {
-  window.removeEventListener('resize', updateHeight)
+  if (resizeObserver) resizeObserver.disconnect()
   if (rotateTimer) clearInterval(rotateTimer)
 })
 
@@ -144,13 +181,13 @@ const barOptions = computed(() => ({
     >
       <div>
         <p
-          class="text-[clamp(0.65rem,1.3dvh,0.95rem)] font-semibold uppercase tracking-[0.18em]"
+          class="text-[clamp(0.68rem,1.35dvh,1rem)] font-semibold uppercase tracking-[0.18em]"
           :style="{ color: tokens.textSecondary }"
         >
           {{ periodLabel }} · {{ payload?.month || '' }}
         </p>
         <h2
-          class="font-black uppercase tracking-wide text-[clamp(1.1rem,2.4dvh,2.2rem)] leading-tight"
+          class="font-black uppercase tracking-wide text-[clamp(1.2rem,2.6dvh,2.4rem)] leading-tight"
           :style="{ color: tokens.textPrimary }"
         >
           {{ titleMap[menu] || menu }}
@@ -158,14 +195,14 @@ const barOptions = computed(() => ({
       </div>
       <div class="flex items-center gap-2">
         <span
-          v-if="(menu === 'branch_summary' || menu === 'angkat_barang') && totalPages > 1"
-          class="rounded-full px-3 py-1 font-mono text-[clamp(0.62rem,1.2dvh,0.9rem)] font-bold"
+          v-if="isListMenu && totalPages > 1"
+          class="rounded-full px-3.5 py-1 font-mono text-[clamp(0.7rem,1.35dvh,1rem)] font-bold"
           :style="{ backgroundColor: tokens.bgHero, color: tokens.accentBright, border: `1px solid ${tokens.borderHero}` }"
         >
           Hal {{ activePage + 1 }}/{{ totalPages }}
         </span>
         <span
-          class="rounded-full border px-4 py-1 font-bold uppercase tracking-wider text-[clamp(0.62rem,1.2dvh,0.92rem)]"
+          class="rounded-full border px-4 py-1 font-bold uppercase tracking-wider text-[clamp(0.66rem,1.25dvh,0.95rem)]"
           :style="period === 'current'
             ? { backgroundColor: tokens.badgeBg, borderColor: tokens.borderHero, color: tokens.badgeText }
             : { borderColor: tokens.border, color: tokens.textMuted }"
@@ -173,7 +210,7 @@ const barOptions = computed(() => ({
           Bulan Ini
         </span>
         <span
-          class="rounded-full border px-4 py-1 font-bold uppercase tracking-wider text-[clamp(0.62rem,1.2dvh,0.92rem)]"
+          class="rounded-full border px-4 py-1 font-bold uppercase tracking-wider text-[clamp(0.66rem,1.25dvh,0.95rem)]"
           :style="period === 'previous'
             ? { backgroundColor: tokens.badgeBg, borderColor: tokens.borderHero, color: tokens.badgeText }
             : { borderColor: tokens.border, color: tokens.textMuted }"
@@ -218,136 +255,138 @@ const barOptions = computed(() => ({
       </div>
     </template>
 
-    <!-- 2. Best Product -->
+    <!-- 2. Best Product (ResizeObserver, full height 1fr, 1.5x text) -->
     <div
       v-else-if="menu === 'best_product'"
-      class="grid min-h-0 flex-1 grid-cols-2 grid-rows-[repeat(10,minmax(0,1fr))] gap-[clamp(0.3rem,0.65dvh,0.65rem)] overflow-hidden rounded-2xl border p-[clamp(0.6rem,1dvh,1.1rem)]"
-      :style="{ backgroundColor: tokens.bgCard, borderColor: tokens.border }"
+      class="flex min-h-0 flex-1 overflow-hidden rounded-2xl border"
+      :style="{ backgroundColor: tokens.bgCard, borderColor: tokens.border, padding: 'var(--tv-pad)' }"
     >
-      <div
-        v-for="item in (payload?.data || []).slice(0, 20)"
-        :key="`${item.rank}-${item.name}`"
-        class="flex min-h-0 items-center justify-between gap-3 overflow-hidden rounded-xl border px-4"
-        :style="{ backgroundColor: item.rank <= 3 ? tokens.bgHero : tokens.bgSlat, borderColor: item.rank <= 3 ? tokens.borderHero : tokens.border }"
-      >
-        <div class="flex min-w-0 items-center gap-3">
+      <div ref="listBoxRef" class="grid min-h-0 flex-1 grid-cols-2 grid-flow-col overflow-hidden" :style="gridStyle">
+        <div
+          v-for="item in visibleItems"
+          :key="`${item.rank}-${item.name}`"
+          class="flex min-h-0 items-center justify-between gap-4 overflow-hidden rounded-xl border px-[clamp(1rem,1.6vw,2.2rem)]"
+          :style="{ backgroundColor: item.rank <= 3 ? tokens.bgHero : tokens.bgSlat, borderColor: item.rank <= 3 ? tokens.borderHero : tokens.border }"
+        >
+          <div class="flex min-w-0 items-center gap-4">
+            <span
+              class="w-9 shrink-0 font-mono font-black text-[clamp(0.95rem,2.15dvh,1.9rem)]"
+              :style="{ color: item.rank <= 3 ? tokens.accentBright : tokens.textSecondary }"
+            >
+              {{ String(item.rank).padStart(2, '0') }}
+            </span>
+            <span
+              class="truncate font-bold text-[clamp(0.95rem,2.35dvh,2.1rem)]"
+              :style="{ color: tokens.textPrimary }"
+            >
+              {{ cleanProductLabel(item.name) }}
+            </span>
+          </div>
           <span
-            class="w-7 shrink-0 font-mono font-black text-[clamp(0.75rem,1.55dvh,1.2rem)]"
-            :style="{ color: item.rank <= 3 ? tokens.accentBright : tokens.textSecondary }"
+            class="shrink-0 whitespace-nowrap font-black tabular-nums text-[clamp(0.95rem,2.35dvh,2.1rem)]"
+            :style="{ color: tokens.accentBright }"
           >
-            {{ String(item.rank).padStart(2, '0') }}
-          </span>
-          <span
-            class="truncate font-semibold text-[clamp(0.72rem,1.5dvh,1.15rem)]"
-            :style="{ color: tokens.textPrimary }"
-          >
-            {{ cleanProductLabel(item.name) }}
+            {{ item.units }} <span class="font-semibold text-[0.75em]" :style="{ color: tokens.textSecondary }">unit</span>
           </span>
         </div>
-        <span
-          class="shrink-0 font-black tabular-nums text-[clamp(0.72rem,1.5dvh,1.15rem)]"
-          :style="{ color: tokens.accentBright }"
-        >
-          {{ item.units }} unit
-        </span>
+        <div v-for="n in emptySlots" :key="`bp-empty-${n}`" aria-hidden="true"></div>
       </div>
     </div>
 
-    <!-- 3. Report Angkat Barang (ALL branches paginated dynamically) -->
+    <!-- 3. Report Angkat Barang (ResizeObserver, full height 1fr, 1.5x text) -->
     <template v-else-if="menu === 'angkat_barang'">
-      <div class="grid shrink-0 grid-cols-2 gap-[clamp(0.5rem,1vw,1rem)]">
+      <div class="grid shrink-0 grid-cols-2" style="gap: var(--tv-gap);">
         <div
-          class="rounded-2xl border px-6 py-[clamp(0.5rem,0.9dvh,1rem)]"
+          class="rounded-2xl border px-[clamp(1rem,1.6vw,2rem)] py-[clamp(0.55rem,1dvh,1.1rem)]"
           :style="{ backgroundColor: tokens.bgCard, borderColor: tokens.border }"
         >
-          <p class="text-[clamp(0.62rem,1.25dvh,0.95rem)] uppercase tracking-[0.16em]" :style="{ color: tokens.textSecondary }">
+          <p class="text-[clamp(0.66rem,1.3dvh,1rem)] font-bold uppercase tracking-[0.16em]" :style="{ color: tokens.textSecondary }">
             Total Transaksi
           </p>
-          <p class="font-black tabular-nums text-[clamp(1.4rem,3.4dvh,2.8rem)] leading-tight" :style="{ color: tokens.textPrimary }">
+          <p class="font-black tabular-nums text-[clamp(1.6rem,3.8dvh,3.2rem)] leading-tight" :style="{ color: tokens.textPrimary }">
             {{ payload?.data?.total_count ?? 0 }}
           </p>
         </div>
         <div
-          class="rounded-2xl border px-6 py-[clamp(0.5rem,0.9dvh,1rem)]"
+          class="rounded-2xl border px-[clamp(1rem,1.6vw,2rem)] py-[clamp(0.55rem,1dvh,1.1rem)]"
           :style="{ backgroundColor: tokens.bgHero, borderColor: tokens.borderHero }"
         >
-          <p class="text-[clamp(0.62rem,1.25dvh,0.95rem)] uppercase tracking-[0.16em]" :style="{ color: tokens.textSecondary }">
+          <p class="text-[clamp(0.66rem,1.3dvh,1rem)] font-bold uppercase tracking-[0.16em]" :style="{ color: tokens.textSecondary }">
             Total Nilai Angkat Barang
           </p>
-          <p class="font-black tabular-nums text-[clamp(1.4rem,3.4dvh,2.8rem)] leading-tight" :style="{ color: tokens.accentBright }">
+          <p class="font-black tabular-nums text-[clamp(1.6rem,3.8dvh,3.2rem)] leading-tight" :style="{ color: tokens.accentBright }">
             {{ formatRupiah(payload?.data?.total_amount) }}
           </p>
         </div>
       </div>
 
       <div
-        class="grid min-h-0 flex-1 grid-cols-2 content-start overflow-hidden rounded-2xl border"
-        :style="{
-          backgroundColor: tokens.bgCard,
-          borderColor: tokens.border,
-          padding: 'var(--tv-pad)',
-          columnGap: 'var(--tv-gap)',
-          rowGap: 'var(--tv-row-gap)',
-        }"
+        class="flex min-h-0 flex-1 overflow-hidden rounded-2xl border"
+        :style="{ backgroundColor: tokens.bgCard, borderColor: tokens.border, padding: 'var(--tv-pad)' }"
       >
-        <div
-          v-for="b in visibleAngkatBranches"
-          :key="b.branch_id"
-          class="flex items-center justify-between rounded-xl border px-4 py-1.5 overflow-hidden"
-          :style="{ backgroundColor: tokens.bgSlat, borderColor: tokens.border }"
-        >
-          <span class="truncate font-semibold text-[clamp(0.72rem,1.45dvh,1.1rem)]" :style="{ color: tokens.textPrimary }">
-            {{ b.branch_name }}
-          </span>
-          <span
-            class="shrink-0 font-mono font-bold tabular-nums text-[clamp(0.7rem,1.4dvh,1.05rem)]"
-            :style="{ color: tokens.accentBright }"
+        <div ref="listBoxRef" class="grid min-h-0 flex-1 grid-cols-2 grid-flow-col overflow-hidden" :style="gridStyle">
+          <div
+            v-for="b in visibleItems"
+            :key="b.branch_id"
+            class="flex min-h-0 items-center justify-between gap-4 overflow-hidden rounded-xl border px-[clamp(1rem,1.6vw,2.2rem)]"
+            :style="{ backgroundColor: tokens.bgSlat, borderColor: tokens.border }"
           >
-            {{ b.ab_count }}x · {{ formatRupiah(b.ab_amount) }}
-          </span>
+            <span class="truncate font-bold uppercase tracking-wide text-[clamp(0.95rem,2.3dvh,2.05rem)]" :style="{ color: tokens.textPrimary }">
+              {{ b.branch_name }}
+            </span>
+            <div class="flex shrink-0 items-baseline gap-3 whitespace-nowrap font-mono tabular-nums">
+              <span class="font-bold text-[clamp(0.85rem,1.95dvh,1.7rem)]" :style="{ color: tokens.textSecondary }">
+                {{ b.ab_count }}x
+              </span>
+              <span class="font-black text-[clamp(0.95rem,2.3dvh,2.05rem)]" :style="{ color: tokens.accentBright }">
+                {{ formatRupiah(b.ab_amount) }}
+              </span>
+            </div>
+          </div>
+          <div v-for="n in emptySlots" :key="`ab-empty-${n}`" aria-hidden="true"></div>
         </div>
       </div>
     </template>
 
-    <!-- 4. Branch Summary (ALL branches paginated dynamically, ZERO clipping) -->
+    <!-- 4. Branch Summary (ResizeObserver, full height 1fr, 1.5x text) -->
     <div
       v-else-if="menu === 'branch_summary'"
-      class="grid min-h-0 flex-1 grid-cols-2 content-start overflow-hidden rounded-2xl border font-mono"
-      :style="{
-        backgroundColor: tokens.bgCard,
-        borderColor: tokens.border,
-        padding: 'var(--tv-pad)',
-        columnGap: 'var(--tv-gap)',
-        rowGap: 'var(--tv-row-gap)',
-      }"
+      class="flex min-h-0 flex-1 overflow-hidden rounded-2xl border font-mono"
+      :style="{ backgroundColor: tokens.bgCard, borderColor: tokens.border, padding: 'var(--tv-pad)' }"
     >
-      <div
-        v-for="b in visibleBranches"
-        :key="b.id"
-        class="grid grid-cols-[2.6rem_1fr_auto_auto] items-center gap-3 overflow-hidden rounded border px-3 py-1.5"
-        :style="{ backgroundColor: b.rank <= 3 ? tokens.bgHero : tokens.bgSlat, borderColor: b.rank <= 3 ? tokens.borderHero : tokens.border }"
-      >
-        <span
-          class="font-bold tabular-nums text-[clamp(0.7rem,1.4dvh,1.05rem)]"
-          :style="{ color: b.rank <= 3 ? tokens.accentBright : tokens.textSecondary }"
+      <div ref="listBoxRef" class="grid min-h-0 flex-1 grid-cols-2 grid-flow-col overflow-hidden" :style="gridStyle">
+        <div
+          v-for="b in visibleItems"
+          :key="b.id"
+          class="grid min-h-0 grid-cols-[3.2rem_1fr_auto_auto] items-center gap-4 overflow-hidden rounded-xl border px-[clamp(1rem,1.6vw,2.2rem)]"
+          :style="{ backgroundColor: b.rank <= 3 ? tokens.bgHero : tokens.bgSlat, borderColor: b.rank <= 3 ? tokens.borderHero : tokens.border }"
         >
-          {{ String(b.rank).padStart(2, '0') }}
-        </span>
-        <span
-          class="truncate font-semibold uppercase text-[clamp(0.68rem,1.38dvh,1.02rem)]"
-          :style="{ color: tokens.textPrimary }"
-        >
-          {{ b.name }}
-        </span>
-        <span class="text-right tabular-nums text-[clamp(0.65rem,1.25dvh,0.92rem)]" :style="{ color: tokens.textSecondary }">
-          {{ b.unit_count }}u
-        </span>
-        <span
-          class="whitespace-nowrap text-right font-bold tabular-nums text-[clamp(0.68rem,1.38dvh,1.02rem)]"
-          :style="{ color: b.rank <= 3 ? tokens.accentBright : tokens.textPrimary }"
-        >
-          {{ formatRupiah(b.sales_omset) }}
-        </span>
+          <span
+            class="font-black tabular-nums text-[clamp(0.9rem,2.1dvh,1.85rem)]"
+            :style="{ color: b.rank <= 3 ? tokens.accentBright : tokens.textSecondary }"
+          >
+            {{ String(b.rank).padStart(2, '0') }}
+          </span>
+          <span
+            class="truncate font-bold uppercase tracking-wide text-[clamp(0.95rem,2.3dvh,2.05rem)]"
+            :style="{ color: tokens.textPrimary }"
+          >
+            {{ b.name }}
+          </span>
+          <span
+            class="whitespace-nowrap text-right font-bold tabular-nums text-[clamp(0.85rem,1.95dvh,1.7rem)]"
+            :style="{ color: tokens.textSecondary }"
+          >
+            {{ b.unit_count }}u
+          </span>
+          <span
+            class="whitespace-nowrap text-right font-black tabular-nums text-[clamp(0.95rem,2.3dvh,2.05rem)]"
+            :style="{ color: b.rank <= 3 ? tokens.accentBright : tokens.textPrimary }"
+          >
+            {{ formatRupiah(b.sales_omset) }}
+          </span>
+        </div>
+        <div v-for="n in emptySlots" :key="`bs-empty-${n}`" aria-hidden="true"></div>
       </div>
     </div>
   </div>
