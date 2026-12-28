@@ -1,15 +1,10 @@
 <script setup>
+import { cleanProductLabel } from './tvTokens'
+
 defineProps({
   items: { type: Array, default: () => [] },
   isDark: { type: Boolean, default: true },
 })
-
-const cleanLabel = (name) =>
-  String(name || '')
-    .replace(/\u2122|™/g, '')
-    .replace(/\biphone\b/gi, 'iPhone')
-    .replace(/\s{2,}/g, ' ')
-    .trim()
 </script>
 
 <template>
@@ -55,7 +50,7 @@ const cleanLabel = (name) =>
             class="truncate font-semibold text-[clamp(0.66rem,1.42dvh,1.15rem)]"
             :class="isDark ? 'text-[#ebe8e2]' : 'text-[#1e1b16]'"
           >
-            {{ cleanLabel(item.name) }}
+            {{ cleanProductLabel(item.name) }}
           </span>
         </div>
         <span

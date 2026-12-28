@@ -11,6 +11,8 @@ import {
   Tooltip,
 } from 'chart.js'
 
+import { getTvPalette, formatRupiah, formatAxisCurrency, getTodayWibBusinessDate } from './tvTokens'
+
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip)
 
 const props = defineProps({
@@ -19,38 +21,50 @@ const props = defineProps({
   isDark: { type: Boolean, default: true },
 })
 
+const tokens = computed(() => getTvPalette(props.isDark))
+
 const chartTitle = computed(() =>
   props.chartMode === 'daily'
     ? 'Omset Per Tanggal'
     : 'Omset Per Jam (05.00 – 04.59 WIB)'
 )
 
-const chartData = computed(() => ({
-  labels: props.hourly.map((h) => h.hour),
-  datasets: [
-    {
-      label: 'Omset',
-      data: props.hourly.map((h) => Number(h.sales_omset || 0)),
-      borderColor: props.isDark ? '#d4a04a' : '#8f6218',
-      backgroundColor: (ctx) => {
-        const chart = ctx.chart
-        const { ctx: c, chartArea } = chart
-        if (!chartArea) return 'rgba(212, 160, 74, 0.14)'
-        const gradient = c.createLinearGradient(0, chartArea.top, 0, chartArea.bottom)
-        gradient.addColorStop(0, props.isDark ? 'rgba(212, 160, 74, 0.22)' : 'rgba(143, 98, 24, 0.18)')
-        gradient.addColorStop(1, 'rgba(212, 160, 74, 0.0)')
-        return gradient
+const chartData = computed(() => {
+  const todayWib = getTodayWibBusinessDate()
+  return {
+    labels: props.hourly.map((h) => h.hour),
+    datasets: [
+      {
+        label: 'Omset',
+        data: props.hourly.map((h) => {
+          // On monthly charts, keep X-axis 01..31 but do not plot future dates as 0
+          if (props.chartMode === 'daily' && h.date && h.date > todayWib) {
+            return null
+          }
+          return Number(h.sales_omset || 0)
+        }),
+        borderColor: tokens.value.accent,
+        backgroundColor: (ctx) => {
+          const chart = ctx.chart
+          const { ctx: c, chartArea } = chart
+          if (!chartArea) return tokens.value.accentSoftBg
+          const gradient = c.createLinearGradient(0, chartArea.top, 0, chartArea.bottom)
+          gradient.addColorStop(0, tokens.value.accentSoftBg)
+          gradient.addColorStop(1, tokens.value.accentZeroBg)
+          return gradient
+        },
+        borderWidth: 2.5,
+        fill: true,
+        spanGaps: false,
+        tension: 0.35,
+        pointRadius: 2.5,
+        pointHoverRadius: 5,
+        pointBackgroundColor: tokens.value.accent,
+        pointBorderColor: tokens.value.bgCard,
       },
-      borderWidth: 2.5,
-      fill: true,
-      tension: 0.35,
-      pointRadius: 2.5,
-      pointHoverRadius: 5,
-      pointBackgroundColor: props.isDark ? '#d4a04a' : '#8f6218',
-      pointBorderColor: props.isDark ? '#141412' : '#f6f4ef',
-    },
-  ],
-}))
+    ],
+  }
+})
 
 const chartOptions = computed(() => ({
   responsive: true,
@@ -65,27 +79,23 @@ const chartOptions = computed(() => ({
       titleColor: '#ebe8e2',
       bodyColor: '#e0b56a',
       callbacks: {
-        label: (ctx) => 'Rp ' + Math.round(ctx.parsed.y || 0).toLocaleString('id-ID'),
+        label: (ctx) => formatRupiah(ctx.parsed.y),
       },
     },
   },
   scales: {
     x: {
-      grid: { color: props.isDark ? 'rgba(235,232,226,0.05)' : 'rgba(30,27,22,0.06)' },
-      ticks: { color: props.isDark ? '#9c968c' : '#595247', font: { size: 12, weight: '600' }, maxRotation: 0 },
+      grid: { color: tokens.value.gridLine },
+      ticks: { color: tokens.value.textSecondary, font: { size: 12, weight: '600' }, maxRotation: 0 },
     },
     y: {
       beginAtZero: true,
       min: 0,
-      grid: { color: props.isDark ? 'rgba(235,232,226,0.06)' : 'rgba(30,27,22,0.08)' },
+      grid: { color: tokens.value.gridLine },
       ticks: {
-        color: props.isDark ? '#8a847a' : '#635b4f',
+        color: tokens.value.textSecondary,
         font: { size: 11, weight: '600' },
-        callback: (val) => {
-          if (val >= 1_000_000_000) return (val / 1_000_000_000).toFixed(1) + 'M'
-          if (val >= 1_000_000) return Math.round(val / 1_000_000) + 'jt'
-          return val
-        },
+        callback: (val) => formatAxisCurrency(val),
       },
     },
   },
