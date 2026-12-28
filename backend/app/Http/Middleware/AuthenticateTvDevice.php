@@ -22,13 +22,18 @@ class AuthenticateTvDevice
             return response()->json(['message' => 'Unauthenticated TV device.'], 401);
         }
 
-        // 1. Check read-only paired TV device token first
+        // 1. Check read-only paired TV device token first (including revoked check)
         $hash = hash('sha256', $bearer);
-        $device = TvDevice::where('token_hash', $hash)
-            ->where('is_revoked', false)
-            ->first();
+        $device = TvDevice::where('token_hash', $hash)->first();
 
         if ($device) {
+            if ($device->is_revoked) {
+                return response()->json([
+                    'code' => 'tv_revoked',
+                    'message' => 'Akses perangkat TV ini telah dicabut.',
+                ], 403);
+            }
+
             $request->attributes->set('tv_device', $device);
             return $next($request);
         }
@@ -45,10 +50,14 @@ class AuthenticateTvDevice
             }
 
             return response()->json([
+                'code' => 'tv_forbidden',
                 'message' => 'Forbidden. Role Anda tidak berhak mengakses omset semua cabang TV.',
             ], 403);
         }
 
-        return response()->json(['message' => 'Invalid or revoked TV token.'], 401);
+        return response()->json([
+            'code' => 'tv_unauthenticated',
+            'message' => 'Invalid or missing TV token.',
+        ], 401);
     }
 }

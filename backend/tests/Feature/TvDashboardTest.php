@@ -737,4 +737,109 @@ class TvDashboardTest extends TestCase
         $this->assertSame([], $daily['podium']);
         $this->assertSame([], $daily['top_3']);
     }
+
+    public function test_tv_broadcast_event_uses_private_channel_and_signal_only_payload(): void
+    {
+        $event = new \App\Events\TvDashboardUpdated('2026-12-28', 1, 'transaction_committed');
+        $channels = $event->broadcastOn();
+
+        $this->assertCount(1, $channels);
+        $this->assertInstanceOf(\Illuminate\Broadcasting\PrivateChannel::class, $channels[0]);
+        $this->assertSame('private-tv-dashboard', $channels[0]->name);
+
+        $payload = $event->broadcastWith();
+        $this->assertSame(['reason', 'updated_at'], array_keys($payload));
+        $this->assertArrayNotHasKey('total_omset', $payload);
+        $this->assertArrayNotHasKey('business_date', $payload);
+        $this->assertArrayNotHasKey('branch_id', $payload);
+    }
+
+    public function test_tv_broadcast_auth_endpoint_enforces_tv_token_and_channel_scope(): void
+    {
+        $this->createMinimalTvSchema();
+        config()->set('broadcasting.connections.reverb.key', 'test-reverb-key');
+        config()->set('broadcasting.connections.reverb.secret', 'test-reverb-secret');
+
+        // Create tv_devices table for minimal test schema if missing
+        if (!\Illuminate\Support\Facades\Schema::hasTable('tv_devices')) {
+            \Illuminate\Support\Facades\Schema::create('tv_devices', function (\Illuminate\Database\Schema\Blueprint $table) {
+                $table->id();
+                $table->string('device_uuid')->unique();
+                $table->string('name');
+                $table->unsignedBigInteger('branch_id')->nullable();
+                $table->string('token_hash')->nullable()->index();
+                $table->string('pairing_code')->nullable();
+                $table->timestamp('pairing_expires_at')->nullable();
+                $table->boolean('is_revoked')->default(false);
+                $table->string('app_version')->nullable();
+                $table->string('platform')->default('flutter');
+                $table->string('current_page')->nullable();
+                $table->timestamp('online_since')->nullable();
+                $table->timestamp('last_seen_at')->nullable();
+                $table->timestamp('paired_at')->nullable();
+                $table->unsignedBigInteger('paired_by')->nullable();
+                $table->timestamps();
+            });
+        }
+
+        $activeToken = 'tv_active_test_token_123';
+        $revokedToken = 'tv_revoked_test_token_456';
+
+        DB::table('tv_devices')->insert([
+            [
+                'device_uuid' => 'uuid-active',
+                'name' => 'TV Active',
+                'token_hash' => hash('sha256', $activeToken),
+                'is_revoked' => false,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+            [
+                'device_uuid' => 'uuid-revoked',
+                'name' => 'TV Revoked',
+                'token_hash' => hash('sha256', $revokedToken),
+                'is_revoked' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        ]);
+
+        // 1. Missing token -> 401
+        $this->postJson('/api/tv/broadcasting/auth', [
+            'socket_id' => '1234.5678',
+            'channel_name' => 'private-tv-dashboard',
+        ])->assertStatus(401);
+
+        // 2. Revoked TV token -> 403 with explicit code tv_revoked
+        $this->withToken($revokedToken)->postJson('/api/tv/broadcasting/auth', [
+            'socket_id' => '1234.5678',
+            'channel_name' => 'private-tv-dashboard',
+        ])->assertStatus(403)->assertJsonPath('code', 'tv_revoked');
+
+        // 3. Valid TV token requesting unauthorized channel -> 403
+        $this->withToken($activeToken)->postJson('/api/tv/broadcasting/auth', [
+            'socket_id' => '1234.5678',
+            'channel_name' => 'private-global.realtime',
+        ])->assertStatus(403)->assertJsonPath('code', 'tv_channel_forbidden');
+
+        // 4. Valid user session token (not a TV device token) -> 403 tv_token_required
+        $controller = new \App\Http\Controllers\TvDeviceController();
+        $userRequest = \Illuminate\Http\Request::create('/api/tv/broadcasting/auth', 'POST', [
+            'socket_id' => '1234.5678',
+            'channel_name' => 'private-tv-dashboard',
+        ]);
+        $userRequest->setUserResolver(fn () => (object) ['id' => 999, 'name' => 'Regular User']);
+        $userResp = $controller->broadcastAuth($userRequest);
+        $this->assertSame(403, $userResp->getStatusCode());
+        $this->assertSame('tv_token_required', $userResp->getData(true)['code'] ?? null);
+
+        // 5. Valid TV token + private-tv-dashboard -> 200 with HMAC signature
+        $expectedSig = hash_hmac('sha256', '1234.5678:private-tv-dashboard', 'test-reverb-secret');
+        $this->withToken($activeToken)->postJson('/api/tv/broadcasting/auth', [
+            'socket_id' => '1234.5678',
+            'channel_name' => 'private-tv-dashboard',
+        ])->assertOk()->assertExactJson([
+            'auth' => "test-reverb-key:{$expectedSig}",
+        ]);
+    }
 }

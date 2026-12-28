@@ -2,8 +2,8 @@
 
 namespace App\Events;
 
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastAfterCommit;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -22,7 +22,7 @@ class TvDashboardUpdated implements ShouldBroadcastAfterCommit
     public function broadcastOn(): array
     {
         return [
-            new Channel('tv-dashboard'),
+            new PrivateChannel('tv-dashboard'),
         ];
     }
 
@@ -33,9 +33,8 @@ class TvDashboardUpdated implements ShouldBroadcastAfterCommit
 
     public function broadcastWith(): array
     {
+        // Signal-only payload: clients refetch revenue data via authenticated TV API.
         return [
-            'business_date' => $this->businessDate,
-            'branch_id' => $this->branchId,
             'reason' => $this->reason,
             'updated_at' => now()->setTimezone('Asia/Jakarta')->toIso8601String(),
         ];

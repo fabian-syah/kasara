@@ -118,6 +118,7 @@ class TvDeviceController extends Controller
         // Revoked TVs may NEVER re-enroll
         if ($existing && $existing->is_revoked) {
             return response()->json([
+                'code' => 'tv_revoked',
                 'message' => 'Perangkat TV ini telah dicabut dan tidak dapat mendaftar ulang.',
             ], 403);
         }
@@ -205,13 +206,60 @@ class TvDeviceController extends Controller
     }
 
     /**
+     * POST /api/tv/broadcasting/auth (authenticated via tv.auth)
+     * Dedicated private Reverb channel auth for TV devices ONLY.
+     * Restricts strictly to `private-tv-dashboard` and requires a non-revoked TV device token.
+     */
+    public function broadcastAuth(Request $request): JsonResponse
+    {
+        /** @var TvDevice|null $device */
+        $device = $request->attributes->get('tv_device');
+        if (!$device || $device->is_revoked) {
+            return response()->json([
+                'code' => $device?->is_revoked ? 'tv_revoked' : 'tv_token_required',
+                'message' => $device?->is_revoked
+                    ? 'Akses perangkat TV ini telah dicabut.'
+                    : 'Channel private TV hanya dapat diakses menggunakan token perangkat TV.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'socket_id' => 'required|string|max:100',
+            'channel_name' => 'required|string|max:128',
+        ]);
+
+        if ($validated['channel_name'] !== 'private-tv-dashboard') {
+            return response()->json([
+                'code' => 'tv_channel_forbidden',
+                'message' => 'Token TV hanya diizinkan mengakses channel private-tv-dashboard.',
+            ], 403);
+        }
+
+        $key = (string) config('broadcasting.connections.reverb.key', '');
+        $secret = (string) config('broadcasting.connections.reverb.secret', '');
+        if ($key === '' || $secret === '') {
+            return response()->json([
+                'code' => 'reverb_not_configured',
+                'message' => 'Konfigurasi Reverb belum lengkap di server.',
+            ], 503);
+        }
+
+        $signature = hash_hmac('sha256', "{$validated['socket_id']}:{$validated['channel_name']}", $secret);
+
+        return response()->json([
+            'auth' => "{$key}:{$signature}",
+        ]);
+    }
+
+    /**
      * POST /api/admin/tv-devices/{tvDevice}/revoke (super_admin only)
+     * Keeps token_hash (SHA-256) so subsequent requests from the revoked token
+     * receive the explicit `code: "tv_revoked"` response instead of a generic 401.
      */
     public function revoke(TvDevice $tvDevice): JsonResponse
     {
         $tvDevice->update([
             'is_revoked' => true,
-            'token_hash' => null,
             'pairing_code' => null,
             'pairing_expires_at' => null,
         ]);

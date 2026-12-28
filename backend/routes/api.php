@@ -908,5 +908,6 @@ Route::middleware(['tv.auth'])->prefix('tv')->group(function () {
     Route::get('/dashboard', [\App\Http\Controllers\TvDashboardController::class, 'index']);
     Route::get('/menu/{menu}', [\App\Http\Controllers\TvDashboardController::class, 'menu']);
     Route::post('/heartbeat', [\App\Http\Controllers\TvDeviceController::class, 'heartbeat']);
+    Route::post('/broadcasting/auth', [\App\Http\Controllers\TvDeviceController::class, 'broadcastAuth']);
 });
 
