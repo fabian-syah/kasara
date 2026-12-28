@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../core/storage.dart';
 import '../core/tokens.dart';
@@ -202,84 +203,130 @@ class TvController extends ChangeNotifier {
     }
   }
 
+  static const Set<String> _silentReasons = {
+    'reverb',
+    'interval_60s',
+    'ws_reconnect',
+    'reconnect',
+    'idle',
+  };
+
+  Timer? _reverbDebounceTimer;
+
+  bool _samePayload(Map<String, dynamic>? a, Map<String, dynamic>? b) {
+    if (a == null || b == null) return false;
+    final copyA = Map<String, dynamic>.from(a)..remove('generated_at');
+    final copyB = Map<String, dynamic>.from(b)..remove('generated_at');
+    return jsonEncode(copyA) == jsonEncode(copyB);
+  }
+
   Future<void> refreshCurrent([String reason = 'manual']) async {
     if (!isEnrolled || isRevoked) return;
-    await fetchDashboard(mainPeriod);
+    final silent = _silentReasons.contains(reason);
+    await fetchDashboard(mainPeriod, silent: silent);
     if (activeMenu != 'dashboard' && !isRevoked) {
-      await fetchMenu(activeMenu, secondaryPeriod);
+      await fetchMenu(activeMenu, secondaryPeriod, silent: silent);
     }
   }
 
-  Future<void> fetchDashboard(String period) async {
+  Future<void> fetchDashboard(String period, {bool silent = false}) async {
     final cacheKey = 'dashboard_$period';
     if (dashboard == null || dashboard!.period != TvApiService.mapDashboardPeriod(period)) {
       await _hydrateCacheForDashboard(period);
-      _notify();
+      if (!silent) _notify();
     }
 
-    isLoading = true;
-    _notify();
+    final showLoading = !silent && dashboard == null;
+    if (showLoading) {
+      isLoading = true;
+      _notify();
+    }
 
     try {
       final next = await _api.fetchDashboard(period);
       final mappedPeriod = TvApiService.mapDashboardPeriod(period);
-      final prevOmset =
-          dashboard?.period == mappedPeriod ? dashboard?.totalOmset : null;
+      final unchanged = _samePayload(dashboard?.toJson(), next.toJson());
+      final wasOffline = !isOnline;
 
-      if (prevOmset != null && next.totalOmset > prevOmset) {
-        lastSaleDelta = next.totalOmset - prevOmset;
-        saleFlashCount++;
-        _deltaTimer?.cancel();
-        _deltaTimer = Timer(const Duration(milliseconds: 4500), () {
-          lastSaleDelta = 0;
-          _notify();
-        });
+      if (!unchanged) {
+        final prevOmset =
+            dashboard?.period == mappedPeriod ? dashboard?.totalOmset : null;
+
+        if (prevOmset != null && next.totalOmset > prevOmset) {
+          lastSaleDelta = next.totalOmset - prevOmset;
+          saleFlashCount++;
+          _deltaTimer?.cancel();
+          _deltaTimer = Timer(const Duration(milliseconds: 4500), () {
+            lastSaleDelta = 0;
+            _notify();
+          });
+        }
+        dashboard = next;
       }
 
-      dashboard = next;
       final now = _clockProvider();
       lastUpdatedWib = toWib(now);
       isOnline = true;
       await _storage.saveCacheJson(cacheKey, next.toJson(), savedAt: now);
+
+      if (showLoading) {
+        isLoading = false;
+      }
+      if (!unchanged || wasOffline || showLoading) {
+        _notify();
+      }
     } on TvRevokedException catch (e) {
       await _handleRevoked(e.message);
     } catch (_) {
+      final wasOnline = isOnline;
       isOnline = false;
-    } finally {
-      isLoading = false;
-      _notify();
+      if (showLoading) isLoading = false;
+      if (wasOnline || showLoading) _notify();
     }
   }
 
-  Future<void> fetchMenu(String menu, String period) async {
+  Future<void> fetchMenu(String menu, String period, {bool silent = false}) async {
     if (menu == 'dashboard') {
-      await fetchDashboard(mainPeriod);
+      await fetchDashboard(mainPeriod, silent: silent);
       return;
     }
 
     final cacheKey = '${menu}_$period';
     if (!menuCache.containsKey(cacheKey)) {
       await _hydrateCacheForMenu(menu, period);
+      if (!silent) _notify();
+    }
+
+    final showLoading = !silent && !menuCache.containsKey(cacheKey);
+    if (showLoading) {
+      isLoading = true;
       _notify();
     }
 
-    isLoading = true;
-    _notify();
-
     try {
       final next = await _api.fetchMenu(menu, period);
-      menuCache[cacheKey] = next;
+      final unchanged = _samePayload(menuCache[cacheKey]?.toJson(), next.toJson());
+      final wasOffline = !isOnline;
+
+      if (!unchanged) {
+        menuCache[cacheKey] = next;
+      }
       final now = _clockProvider();
       lastUpdatedWib = toWib(now);
       isOnline = true;
       await _storage.saveCacheJson(cacheKey, next.toJson(), savedAt: now);
+
+      if (showLoading) isLoading = false;
+      if (!unchanged || wasOffline || showLoading) {
+        _notify();
+      }
     } on TvRevokedException catch (e) {
       await _handleRevoked(e.message);
     } catch (_) {
+      final wasOnline = isOnline;
       isOnline = false;
-    } finally {
-      isLoading = false;
-      _notify();
+      if (showLoading) isLoading = false;
+      if (wasOnline || showLoading) _notify();
     }
   }
 
@@ -308,6 +355,15 @@ class TvController extends ChangeNotifier {
 
   void _handleRealtimeUpdate(String reason) {
     if (isRevoked || !isEnrolled) return;
+    if (reason == 'reverb') {
+      _reverbDebounceTimer?.cancel();
+      _reverbDebounceTimer = Timer(const Duration(milliseconds: 250), () {
+        if (!isRevoked && isEnrolled) {
+          refreshCurrent('reverb');
+        }
+      });
+      return;
+    }
     refreshCurrent(reason);
   }
 
@@ -475,6 +531,7 @@ class TvController extends ChangeNotifier {
     idleTimer?.cancel();
     _clockTimer?.cancel();
     _deltaTimer?.cancel();
+    _reverbDebounceTimer?.cancel();
     _realtime.dispose();
     _api.dispose();
     super.dispose();

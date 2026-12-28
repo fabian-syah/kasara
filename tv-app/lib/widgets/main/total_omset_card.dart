@@ -29,7 +29,6 @@ class _TotalOmsetCardState extends State<TotalOmsetCard>
     with SingleTickerProviderStateMixin {
   late final AnimationController _flashController;
   late final Animation<double> _scaleAnim;
-  late final Animation<double> _opacityAnim;
 
   @override
   void initState() {
@@ -49,10 +48,6 @@ class _TotalOmsetCardState extends State<TotalOmsetCard>
             .chain(CurveTween(curve: Curves.easeInOut)),
         weight: 70,
       ),
-    ]).animate(_flashController);
-    _opacityAnim = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.88), weight: 25),
-      TweenSequenceItem(tween: Tween(begin: 0.88, end: 1.0), weight: 75),
     ]).animate(_flashController);
   }
 
@@ -87,7 +82,7 @@ class _TotalOmsetCardState extends State<TotalOmsetCard>
         if (disableAnim) return child!;
         return Transform.scale(
           scale: _scaleAnim.value,
-          child: Opacity(opacity: _opacityAnim.value, child: child),
+          child: child,
         );
       },
       child: LayoutBuilder(

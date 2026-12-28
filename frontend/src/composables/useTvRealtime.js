@@ -113,8 +113,16 @@ export function useTvRealtime({ onUpdate, getCurrentPage }) {
   let echo = null
   let backupTimer = null
   let heartbeatTimer = null
+  let reverbDebounceTimer = null
 
   const tvClient = createTvClient()
+
+  const scheduleReverbUpdate = () => {
+    if (reverbDebounceTimer) clearTimeout(reverbDebounceTimer)
+    reverbDebounceTimer = setTimeout(() => {
+      onUpdate?.('reverb')
+    }, 250)
+  }
 
   const handleBrowserOnline = () => {
     isOnline.value = true
@@ -181,7 +189,7 @@ export function useTvRealtime({ onUpdate, getCurrentPage }) {
         echo.private('tv-dashboard').listen('.tv.updated', () => {
           isOnline.value = true
           wsConnected.value = true
-          onUpdate?.('reverb')
+          scheduleReverbUpdate()
         })
 
         const pusher = echo.connector?.pusher
@@ -206,6 +214,7 @@ export function useTvRealtime({ onUpdate, getCurrentPage }) {
     window.removeEventListener('offline', handleBrowserOffline)
     if (backupTimer) clearInterval(backupTimer)
     if (heartbeatTimer) clearInterval(heartbeatTimer)
+    if (reverbDebounceTimer) clearTimeout(reverbDebounceTimer)
     if (echo) {
       try {
         echo.leave('private-tv-dashboard')

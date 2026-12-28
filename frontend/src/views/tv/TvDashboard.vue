@@ -160,30 +160,47 @@ const tryAutoEnroll = async () => {
   }
 }
 
-const fetchDashboard = async (client, periodKey = mainPeriod.value) => {
+const hasSamePayload = (a, b) => {
+  if (!a || !b) return false
+  try {
+    const normalize = (obj) => {
+      const { generated_at: _g, ...rest } = obj || {}
+      return JSON.stringify(rest)
+    }
+    return normalize(a) === normalize(b)
+  } catch {
+    return false
+  }
+}
+
+const fetchDashboard = async (client, periodKey = mainPeriod.value, { silent = false } = {}) => {
   const cacheKey = `dashboard_${periodKey}`
   const cached = loadTvCache(cacheKey)
   if (cached && (!dashboard.value || dashboard.value?.period !== periodKey)) {
     dashboard.value = cached.data
   }
 
-  loading.value = true
+  const showLoading = !silent && !dashboard.value
+  if (showLoading) loading.value = true
   try {
     const res = await client.get('/tv/dashboard', { params: { period: periodKey } })
-    const prevOmset = dashboard.value?.period === periodKey ? Number(dashboard.value?.total_omset || 0) : null
-    const nextOmset = Number(res.data?.total_omset || 0)
-    if (prevOmset !== null && nextOmset > prevOmset) {
-      saleDelta.value = nextOmset - prevOmset
-      saleFlashKey.value++
-      if (deltaTimer) clearTimeout(deltaTimer)
-      deltaTimer = setTimeout(() => {
-        saleDelta.value = 0
-      }, 4500)
+    const unchanged = hasSamePayload(dashboard.value, res.data)
+    if (!unchanged) {
+      const prevOmset = dashboard.value?.period === periodKey ? Number(dashboard.value?.total_omset || 0) : null
+      const nextOmset = Number(res.data?.total_omset || 0)
+      if (prevOmset !== null && nextOmset > prevOmset) {
+        saleDelta.value = nextOmset - prevOmset
+        saleFlashKey.value++
+        if (deltaTimer) clearTimeout(deltaTimer)
+        deltaTimer = setTimeout(() => {
+          saleDelta.value = 0
+        }, 4500)
+      }
+      dashboard.value = res.data
     }
-    dashboard.value = res.data
     lastUpdated.value = new Date().toISOString()
     saveTvCache(cacheKey, res.data)
-    realtime.isOnline.value = true
+    if (!realtime.isOnline.value) realtime.isOnline.value = true
   } catch (err) {
     if (isTvRevokedError(err)) {
       setTvToken('')
@@ -196,11 +213,11 @@ const fetchDashboard = async (client, periodKey = mainPeriod.value) => {
     }
     realtime.isOnline.value = false
   } finally {
-    loading.value = false
+    if (showLoading) loading.value = false
   }
 }
 
-const fetchSecondaryMenu = async (client, menuKey, periodKey) => {
+const fetchSecondaryMenu = async (client, menuKey, periodKey, { silent = false } = {}) => {
   if (menuKey === 'dashboard') return
   const cacheKey = `${menuKey}_${periodKey}`
   const cached = loadTvCache(cacheKey)
@@ -208,13 +225,16 @@ const fetchSecondaryMenu = async (client, menuKey, periodKey) => {
     menuCache.value[cacheKey] = cached.data
   }
 
-  loading.value = true
+  const showLoading = !silent && !menuCache.value[cacheKey]
+  if (showLoading) loading.value = true
   try {
     const res = await client.get(`/tv/menu/${menuKey}`, { params: { period: periodKey } })
-    menuCache.value[cacheKey] = res.data
+    if (!hasSamePayload(menuCache.value[cacheKey], res.data)) {
+      menuCache.value[cacheKey] = res.data
+    }
     saveTvCache(cacheKey, res.data)
     lastUpdated.value = new Date().toISOString()
-    realtime.isOnline.value = true
+    if (!realtime.isOnline.value) realtime.isOnline.value = true
   } catch (err) {
     if (isTvRevokedError(err)) {
       setTvToken('')
@@ -227,9 +247,11 @@ const fetchSecondaryMenu = async (client, menuKey, periodKey) => {
     }
     realtime.isOnline.value = false
   } finally {
-    loading.value = false
+    if (showLoading) loading.value = false
   }
 }
+
+const SILENT_REASONS = new Set(['reverb', 'interval_60s', 'ws_reconnect', 'reconnect', 'idle'])
 
 const refreshCurrent = async (reason) => {
   if (!enrolled.value) return
@@ -242,9 +264,10 @@ const refreshCurrent = async (reason) => {
     enrollError.value = 'Akses dicabut. Perangkat TV ini telah dicabut oleh admin.'
     return
   }
-  await fetchDashboard(realtime.tvClient, mainPeriod.value)
+  const silent = SILENT_REASONS.has(reason)
+  await fetchDashboard(realtime.tvClient, mainPeriod.value, { silent })
   if (activeMenuKey.value !== 'dashboard') {
-    await fetchSecondaryMenu(realtime.tvClient, activeMenuKey.value, secondaryPeriod.value)
+    await fetchSecondaryMenu(realtime.tvClient, activeMenuKey.value, secondaryPeriod.value, { silent })
   }
 }
 
@@ -481,14 +504,10 @@ onUnmounted(() => {
         class="grid min-h-0 grid-rows-[minmax(0,14fr)_minmax(0,24fr)_minmax(0,26fr)_minmax(0,36fr)] overflow-hidden"
         style="gap: var(--tv-gap);"
       >
-        <!-- 1. Total Omset with flip animation on value change & one-shot amber flash on new sale -->
+        <!-- 1. Total Omset: NEVER remount on sale update; only TvFlipText digits animate -->
         <div
-          :key="`hero-${saleFlashKey}`"
           class="tv-enter-1 flex min-h-0 items-center justify-between gap-4 overflow-hidden rounded-2xl border transition-colors"
-          :class="[
-            isDark ? 'border-[#6b532b] bg-[#1c1812]' : 'border-[#c4a163] bg-[#efe3c8]',
-            saleFlashKey > 0 ? 'sale-flash' : '',
-          ]"
+          :class="isDark ? 'border-[#6b532b] bg-[#1c1812]' : 'border-[#c4a163] bg-[#efe3c8]'"
           style="padding: calc(var(--tv-pad) * 0.75) calc(var(--tv-pad) * 1.15);"
         >
           <div class="min-w-0">
