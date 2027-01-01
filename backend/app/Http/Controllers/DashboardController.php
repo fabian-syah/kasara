@@ -1131,11 +1131,56 @@ class DashboardController extends Controller
                 });
             };
 
-            // Calculate All Rankings with multi-tier caching
-            $todayRanking = Cache::remember("br_global_today_{$todayDate}", 60, fn() => $getRankingForRange($todayDate));
-            $yesterdayRanking = Cache::remember("br_global_yesterday_{$yesterdayDate}", 43200, fn() => $getRankingForRange($yesterdayDate));
-            $thisMonthRanking = Cache::remember("br_global_this_month_{$thisMonthStart}_{$thisMonthEnd}", 180, fn() => $getRankingForRange($thisMonthStart, $thisMonthEnd));
-            $lastMonthRanking = Cache::remember("br_global_last_month_{$lastMonthStart}_{$lastMonthEnd}", 86400, fn() => $getRankingForRange($lastMonthStart, $lastMonthEnd));
+            // Calculate All Rankings with multi-tier caching.
+            // On cold cache in PostgreSQL, compute all 4 ranges in ONE scan using pre-aggregated
+            // tukar_tambahs/downgrades CTEs + FILTER (WHERE reporting_date ...) instead of
+            // 4 separate queries with correlated LOWER(TRIM(receipt_id)) subqueries per row.
+            $todayKey = "br_global_today_{$todayDate}";
+            $yesterdayKey = "br_global_yesterday_{$yesterdayDate}";
+            $thisMonthKey = "br_global_this_month_{$thisMonthStart}_{$thisMonthEnd}";
+            $lastMonthKey = "br_global_last_month_{$lastMonthStart}_{$lastMonthEnd}";
+
+            $todayRanking = Cache::get($todayKey);
+            $yesterdayRanking = Cache::get($yesterdayKey);
+            $thisMonthRanking = Cache::get($thisMonthKey);
+            $lastMonthRanking = Cache::get($lastMonthKey);
+
+            if ($todayRanking === null || $yesterdayRanking === null || $thisMonthRanking === null || $lastMonthRanking === null) {
+                if (DB::connection()->getDriverName() === 'pgsql') {
+                    $allFour = $this->computeGlobalBranchRankingsPg(
+                        $normalizedSalesCategories,
+                        $todayDate,
+                        $yesterdayDate,
+                        $thisMonthStart,
+                        $thisMonthEnd,
+                        $lastMonthStart,
+                        $lastMonthEnd,
+                        $branches,
+                        $shops
+                    );
+                    $todayRanking = $allFour['today'];
+                    $yesterdayRanking = $allFour['yesterday'];
+                    $thisMonthRanking = $allFour['this_month'];
+                    $lastMonthRanking = $allFour['last_month'];
+                    Cache::put($todayKey, $todayRanking, 60);
+                    Cache::put($yesterdayKey, $yesterdayRanking, 43200);
+                    Cache::put($thisMonthKey, $thisMonthRanking, 180);
+                    Cache::put($lastMonthKey, $lastMonthRanking, 86400);
+                } else {
+                    if ($todayRanking === null) {
+                        $todayRanking = Cache::remember($todayKey, 60, fn() => $getRankingForRange($todayDate));
+                    }
+                    if ($yesterdayRanking === null) {
+                        $yesterdayRanking = Cache::remember($yesterdayKey, 43200, fn() => $getRankingForRange($yesterdayDate));
+                    }
+                    if ($thisMonthRanking === null) {
+                        $thisMonthRanking = Cache::remember($thisMonthKey, 180, fn() => $getRankingForRange($thisMonthStart, $thisMonthEnd));
+                    }
+                    if ($lastMonthRanking === null) {
+                        $lastMonthRanking = Cache::remember($lastMonthKey, 86400, fn() => $getRankingForRange($lastMonthStart, $lastMonthEnd));
+                    }
+                }
+            }
 
             $accessibleBranchIds = $user->getAccessibleBranchIds();
             $accessibleOnlineShopIds = $user->getAccessibleOnlineShopIds();
@@ -1353,5 +1398,152 @@ class DashboardController extends Controller
             \Illuminate\Support\Facades\Log::error("Dashboard Ranking Error: " . $e->getMessage());
             return null;
         }
+    }
+
+    /**
+     * Single-scan PostgreSQL aggregation for all 4 global branch ranking ranges
+     * (today, yesterday, this_month, last_month) using pre-aggregated tukar_tambahs
+     * & downgrades CTEs + FILTER (WHERE reporting_date ...).
+     * Eliminates 4 separate queries and correlated LOWER(TRIM(receipt_id)) subqueries per row.
+     */
+    private function computeGlobalBranchRankingsPg(
+        array $normalizedSalesCategories,
+        string $todayDate,
+        string $yesterdayDate,
+        string $thisMonthStart,
+        string $thisMonthEnd,
+        string $lastMonthStart,
+        string $lastMonthEnd,
+        $branches,
+        $shops
+    ): array {
+        $minDate = min($lastMonthStart, $yesterdayDate, $thisMonthStart, $todayDate);
+        $maxDate = max($lastMonthEnd, $yesterdayDate, $thisMonthEnd, $todayDate);
+
+        $catPlaceholders = implode(',', array_fill(0, count($normalizedSalesCategories), '?'));
+        $bindings = array_merge(
+            $normalizedSalesCategories,
+            [$minDate, $maxDate],
+            [
+                $todayDate, $todayDate,
+                $yesterdayDate, $yesterdayDate,
+                $thisMonthStart, $thisMonthEnd, $thisMonthStart, $thisMonthEnd,
+                $lastMonthStart, $lastMonthEnd, $lastMonthStart, $lastMonthEnd,
+            ]
+        );
+
+        $sql = <<<SQL
+            WITH tt_agg AS (
+                SELECT LOWER(TRIM(receipt_id)) AS receipt_key,
+                       SUM(COALESCE(outgoing_price, 0))::double precision AS out_price,
+                       SUM(COALESCE(outgoing_price, 0) - COALESCE(incoming_cost_price, 0))::double precision AS net_price
+                FROM tukar_tambahs
+                WHERE receipt_id IS NOT NULL
+                GROUP BY LOWER(TRIM(receipt_id))
+            ),
+            dg_agg AS (
+                SELECT LOWER(TRIM(receipt_id)) AS receipt_key,
+                       SUM(COALESCE(outgoing_price, 0))::double precision AS out_price,
+                       SUM(COALESCE(outgoing_price, 0) - COALESCE(incoming_cost_price, 0))::double precision AS net_price
+                FROM downgrades
+                WHERE receipt_id IS NOT NULL
+                GROUP BY LOWER(TRIM(receipt_id))
+            ),
+            computed AS MATERIALIZED (
+                SELECT
+                    stock_outs.reporting_date,
+                    COALESCE(stock_outs.branch_id, CASE WHEN stock_outs.online_shop_id IS NULL THEN users.branch_id ELSE NULL END) AS branch_id,
+                    COALESCE(stock_outs.online_shop_id, CASE WHEN stock_outs.branch_id IS NULL THEN users.online_shop_id ELSE NULL END) AS online_shop_id,
+                    CASE
+                        WHEN LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'cancel_penjualan' THEN 0
+                        WHEN (LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'tukar_tambah' OR LOWER(stock_outs.notes) LIKE '%tukar tambah%' OR LOWER(stock_outs.notes) LIKE '%tukar_tambah%' OR LOWER(stock_outs.sales_account) LIKE '%tukar tambah%' OR LOWER(stock_outs.sales_account) LIKE '%tukar_tambah%')
+                            THEN GREATEST(0, COALESCE(tt_agg.out_price, ABS(COALESCE(stock_outs.selling_price, 0))))
+                        WHEN LOWER(REPLACE(stock_outs.category, ' ', '_')) IN ('shopee', 'orderan_online', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'pos', 'sale', 'bundling', 'brand_ambassador', 'event_/_sponsorship', 'event_sponsorship', 'pelunasan_dp', 'dp')
+                            THEN GREATEST(0, CASE WHEN LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'dp' THEN ABS(COALESCE(stock_outs.dp_amount, COALESCE(stock_outs.paid_amount, stock_outs.selling_price))) WHEN LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'pelunasan_dp' THEN ABS(COALESCE(stock_outs.paid_amount, stock_outs.selling_price)) ELSE ABS(COALESCE(stock_outs.selling_price, 0)) END)
+                        WHEN (LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'downgrade' OR LOWER(stock_outs.notes) LIKE '%downgrade%' OR LOWER(stock_outs.sales_account) LIKE '%downgrade%')
+                            THEN COALESCE(dg_agg.out_price, 0)
+                        WHEN LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'balancing'
+                            THEN COALESCE(stock_outs.selling_price, 0)
+                        ELSE 0
+                    END::double precision AS row_omset,
+                    CASE
+                        WHEN LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'cancel_penjualan' THEN 0
+                        WHEN (LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'tukar_tambah' OR LOWER(stock_outs.notes) LIKE '%tukar tambah%' OR LOWER(stock_outs.notes) LIKE '%tukar_tambah%' OR LOWER(stock_outs.sales_account) LIKE '%tukar tambah%' OR LOWER(stock_outs.sales_account) LIKE '%tukar_tambah%')
+                            THEN COALESCE(tt_agg.net_price, ABS(COALESCE(stock_outs.selling_price, 0)))
+                        WHEN LOWER(REPLACE(stock_outs.category, ' ', '_')) IN ('shopee', 'orderan_online', 'penjualan_offline', 'penjualan_store', 'penjualan_online_toko', 'pos', 'sale', 'bundling', 'brand_ambassador', 'event_/_sponsorship', 'event_sponsorship', 'pelunasan_dp', 'dp')
+                            THEN GREATEST(0, CASE WHEN LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'dp' THEN ABS(COALESCE(stock_outs.dp_amount, COALESCE(stock_outs.paid_amount, stock_outs.selling_price))) WHEN LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'pelunasan_dp' THEN ABS(COALESCE(stock_outs.paid_amount, stock_outs.selling_price)) ELSE ABS(COALESCE(stock_outs.selling_price, 0)) END)
+                        WHEN (LOWER(stock_outs.notes) LIKE '%barang angkat%' OR LOWER(stock_outs.notes) LIKE '%angkat barang%' OR LOWER(stock_outs.notes) LIKE '%angkat_barang%' OR LOWER(stock_outs.sales_account) LIKE '%barang angkat%' OR LOWER(stock_outs.sales_account) LIKE '%angkat barang%' OR LOWER(stock_outs.sales_account) LIKE '%angkat_barang%' OR LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'angkat_barang')
+                            THEN -ABS(COALESCE(stock_outs.selling_price, 0))
+                        WHEN (LOWER(stock_outs.notes) LIKE '%refund%' OR LOWER(stock_outs.sales_account) LIKE '%refund%' OR LOWER(REPLACE(stock_outs.category, ' ', '_')) IN ('refund', 'refund_dp'))
+                            THEN -ABS(COALESCE(stock_outs.selling_price, 0))
+                        WHEN (LOWER(stock_outs.notes) LIKE '%downgrade%' OR LOWER(stock_outs.sales_account) LIKE '%downgrade%' OR LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'downgrade')
+                            THEN COALESCE(dg_agg.net_price, -ABS(COALESCE(stock_outs.selling_price, 0)))
+                        WHEN LOWER(REPLACE(stock_outs.category, ' ', '_')) = 'balancing'
+                            THEN COALESCE(stock_outs.selling_price, 0)
+                        ELSE 0
+                    END::double precision AS row_bersih
+                FROM stock_outs
+                JOIN users ON stock_outs.user_id = users.id
+                LEFT JOIN tt_agg ON tt_agg.receipt_key = LOWER(TRIM(stock_outs.receipt_id))
+                LEFT JOIN dg_agg ON dg_agg.receipt_key = LOWER(TRIM(stock_outs.receipt_id))
+                WHERE stock_outs.deleted_at IS NULL
+                  AND LOWER(REPLACE(stock_outs.category, ' ', '_')) IN ({$catPlaceholders})
+                  AND stock_outs.reporting_date BETWEEN ? AND ?
+            )
+            SELECT
+                branch_id,
+                online_shop_id,
+                COALESCE(SUM(row_omset) FILTER (WHERE reporting_date = ?), 0)::double precision AS today_omset,
+                COALESCE(SUM(row_bersih) FILTER (WHERE reporting_date = ?), 0)::double precision AS today_bersih,
+                COALESCE(SUM(row_omset) FILTER (WHERE reporting_date = ?), 0)::double precision AS yesterday_omset,
+                COALESCE(SUM(row_bersih) FILTER (WHERE reporting_date = ?), 0)::double precision AS yesterday_bersih,
+                COALESCE(SUM(row_omset) FILTER (WHERE reporting_date BETWEEN ? AND ?), 0)::double precision AS this_month_omset,
+                COALESCE(SUM(row_bersih) FILTER (WHERE reporting_date BETWEEN ? AND ?), 0)::double precision AS this_month_bersih,
+                COALESCE(SUM(row_omset) FILTER (WHERE reporting_date BETWEEN ? AND ?), 0)::double precision AS last_month_omset,
+                COALESCE(SUM(row_bersih) FILTER (WHERE reporting_date BETWEEN ? AND ?), 0)::double precision AS last_month_bersih
+            FROM computed
+            GROUP BY branch_id, online_shop_id
+        SQL;
+
+        $rows = DB::transaction(static function () use ($sql, $bindings) {
+            DB::statement('SET LOCAL jit = off');
+            return DB::select($sql, $bindings);
+        });
+
+        $stats = collect($rows);
+
+        $buildRank = static function (string $omsetCol, string $bersihCol) use ($stats, $branches, $shops) {
+            $ranks = collect();
+            foreach ($branches as $b) {
+                $ranks->push([
+                    'id' => $b->id,
+                    'name' => $b->name,
+                    'type' => 'branch',
+                    'omset' => (float) ($stats->where('branch_id', $b->id)->sum($omsetCol) ?? 0),
+                    'omset_bersih' => (float) ($stats->where('branch_id', $b->id)->sum($bersihCol) ?? 0),
+                ]);
+            }
+            foreach ($shops as $s) {
+                $ranks->push([
+                    'id' => $s->id,
+                    'name' => $s->name,
+                    'type' => 'online_shop',
+                    'omset' => (float) ($stats->where('online_shop_id', $s->id)->sum($omsetCol) ?? 0),
+                    'omset_bersih' => (float) ($stats->where('online_shop_id', $s->id)->sum($bersihCol) ?? 0),
+                ]);
+            }
+
+            return $ranks->sortByDesc('omset')->values()->map(static function ($item, $idx) {
+                $item['rank'] = $idx + 1;
+                return $item;
+            });
+        };
+
+        return [
+            'today' => $buildRank('today_omset', 'today_bersih'),
+            'yesterday' => $buildRank('yesterday_omset', 'yesterday_bersih'),
+            'this_month' => $buildRank('this_month_omset', 'this_month_bersih'),
+            'last_month' => $buildRank('last_month_omset', 'last_month_bersih'),
+        ];
     }
 }

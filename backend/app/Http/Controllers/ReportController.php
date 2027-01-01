@@ -1307,83 +1307,88 @@ class ReportController extends Controller
             $baseQuery->where('stock_outs.reporting_date', '<=', $endDate);
         }
 
-        $aggregatedStats = [];
-        $baseQuery->select(
-            'stock_outs.id',
-            'stock_outs.category',
-            'stock_outs.sub_category',
-            'stock_outs.selling_price',
-            'stock_outs.paid_amount',
-            'stock_outs.dp_amount',
-            'stock_outs.total_discount',
-            'stock_outs.split_payments',
-            'stock_outs.notes',
-            'stock_outs.sales_account',
-            'stock_outs.receipt_id',
-            DB::raw('COALESCE(stock_outs.branch_id, users.branch_id) as branch_id'),
-            DB::raw('COALESCE(stock_outs.online_shop_id, users.online_shop_id) as online_shop_id')
-        )->orderBy('stock_outs.id')->chunk(2000, function ($rawTransactions) use (&$aggregatedStats, $calc) {
+        $driver = DB::connection()->getDriverName();
+        if ($driver === 'pgsql') {
+            $baseStats = $this->aggregateRankingBaseStatsPg($salesCategoriesExtended, $startDate, $endDate);
+        } else {
+            $aggregatedStats = [];
+            $baseQuery->select(
+                'stock_outs.id',
+                'stock_outs.category',
+                'stock_outs.sub_category',
+                'stock_outs.selling_price',
+                'stock_outs.paid_amount',
+                'stock_outs.dp_amount',
+                'stock_outs.total_discount',
+                'stock_outs.split_payments',
+                'stock_outs.notes',
+                'stock_outs.sales_account',
+                'stock_outs.receipt_id',
+                DB::raw('COALESCE(stock_outs.branch_id, users.branch_id) as branch_id'),
+                DB::raw('COALESCE(stock_outs.online_shop_id, users.online_shop_id) as online_shop_id')
+            )->orderBy('stock_outs.id')->chunk(2000, function ($rawTransactions) use (&$aggregatedStats, $calc) {
 
-        $receiptIds = $rawTransactions->pluck('receipt_id')->filter()->unique();
+            $receiptIds = $rawTransactions->pluck('receipt_id')->filter()->unique();
 
-        $ttData = DB::table('tukar_tambahs')
-            ->whereIn('receipt_id', $receiptIds)
-            ->select('receipt_id', 'outgoing_price', 'incoming_cost_price')
-            ->get()
-            ->groupBy('receipt_id');
+            $ttData = DB::table('tukar_tambahs')
+                ->whereIn('receipt_id', $receiptIds)
+                ->select('receipt_id', 'outgoing_price', 'incoming_cost_price')
+                ->get()
+                ->groupBy('receipt_id');
 
-        $dgData = DB::table('downgrades')
-            ->whereIn('receipt_id', $receiptIds)
-            ->select('receipt_id', 'outgoing_price', 'incoming_cost_price')
-            ->get()
-            ->groupBy('receipt_id');
+            $dgData = DB::table('downgrades')
+                ->whereIn('receipt_id', $receiptIds)
+                ->select('receipt_id', 'outgoing_price', 'incoming_cost_price')
+                ->get()
+                ->groupBy('receipt_id');
 
-        foreach ($rawTransactions as $tx) {
-            $metrics = $calc->calculateTransactionMetrics($tx, $ttData, $dgData);
-            if ($metrics === null) continue;
+            foreach ($rawTransactions as $tx) {
+                $metrics = $calc->calculateTransactionMetrics($tx, $ttData, $dgData);
+                if ($metrics === null) continue;
 
-            $locKey = ($tx->branch_id ? 'B_' . $tx->branch_id : 'O_' . $tx->online_shop_id);
-            if (!isset($aggregatedStats[$locKey])) {
-                $aggregatedStats[$locKey] = [
-                    'branch_id' => $tx->branch_id,
-                    'online_shop_id' => $tx->online_shop_id,
-                    'sales_omset' => 0,
-                    'omset_bersih' => 0,
-                    'transaction_count' => 0,
-                    'dp_amount' => 0,
-                    'pelunasan_dp_amount' => 0,
-                    'balancing_penjualan_amount' => 0,
-                    'balancing_pembayaran_amount' => 0,
-                    'refund_count' => 0,
-                    'refund_amount' => 0,
-                    'ab_count' => 0,
-                    'ab_amount' => 0,
-                    'refund_dp_amount' => 0
-                ];
-            }
+                $locKey = ($tx->branch_id ? 'B_' . $tx->branch_id : 'O_' . $tx->online_shop_id);
+                if (!isset($aggregatedStats[$locKey])) {
+                    $aggregatedStats[$locKey] = [
+                        'branch_id' => $tx->branch_id,
+                        'online_shop_id' => $tx->online_shop_id,
+                        'sales_omset' => 0,
+                        'omset_bersih' => 0,
+                        'transaction_count' => 0,
+                        'dp_amount' => 0,
+                        'pelunasan_dp_amount' => 0,
+                        'balancing_penjualan_amount' => 0,
+                        'balancing_pembayaran_amount' => 0,
+                        'refund_count' => 0,
+                        'refund_amount' => 0,
+                        'ab_count' => 0,
+                        'ab_amount' => 0,
+                        'refund_dp_amount' => 0
+                    ];
+                }
 
-            $aggregatedStats[$locKey]['sales_omset'] += $metrics['sales_omset'];
-            $aggregatedStats[$locKey]['omset_bersih'] += $metrics['omset_bersih'];
-            if ($metrics['is_transaction']) $aggregatedStats[$locKey]['transaction_count']++;
-            if ($metrics['is_dp']) $aggregatedStats[$locKey]['dp_amount'] += $metrics['sales_omset'];
-            if ($metrics['is_pelunasan_dp']) $aggregatedStats[$locKey]['pelunasan_dp_amount'] += $metrics['sales_omset'];
-            if ($metrics['is_balancing_penjualan']) $aggregatedStats[$locKey]['balancing_penjualan_amount'] += $metrics['sales_omset'];
-            if ($metrics['is_balancing_pembayaran']) $aggregatedStats[$locKey]['balancing_pembayaran_amount'] += $metrics['sales_omset'];
-            if ($metrics['is_refund']) {
-                $aggregatedStats[$locKey]['refund_count']++;
-                $aggregatedStats[$locKey]['refund_amount'] += $metrics['refund_amount'];
-                if ($metrics['is_refund_dp']) {
-                    $aggregatedStats[$locKey]['refund_dp_amount'] += $metrics['refund_amount'];
+                $aggregatedStats[$locKey]['sales_omset'] += $metrics['sales_omset'];
+                $aggregatedStats[$locKey]['omset_bersih'] += $metrics['omset_bersih'];
+                if ($metrics['is_transaction']) $aggregatedStats[$locKey]['transaction_count']++;
+                if ($metrics['is_dp']) $aggregatedStats[$locKey]['dp_amount'] += $metrics['sales_omset'];
+                if ($metrics['is_pelunasan_dp']) $aggregatedStats[$locKey]['pelunasan_dp_amount'] += $metrics['sales_omset'];
+                if ($metrics['is_balancing_penjualan']) $aggregatedStats[$locKey]['balancing_penjualan_amount'] += $metrics['sales_omset'];
+                if ($metrics['is_balancing_pembayaran']) $aggregatedStats[$locKey]['balancing_pembayaran_amount'] += $metrics['sales_omset'];
+                if ($metrics['is_refund']) {
+                    $aggregatedStats[$locKey]['refund_count']++;
+                    $aggregatedStats[$locKey]['refund_amount'] += $metrics['refund_amount'];
+                    if ($metrics['is_refund_dp']) {
+                        $aggregatedStats[$locKey]['refund_dp_amount'] += $metrics['refund_amount'];
+                    }
+                }
+                if ($metrics['is_ab']) {
+                    $aggregatedStats[$locKey]['ab_count']++;
+                    $aggregatedStats[$locKey]['ab_amount'] += $metrics['ab_amount'];
                 }
             }
-            if ($metrics['is_ab']) {
-                $aggregatedStats[$locKey]['ab_count']++;
-                $aggregatedStats[$locKey]['ab_amount'] += $metrics['ab_amount'];
-            }
-        }
-        });
+            });
 
-        $baseStats = collect(array_values($aggregatedStats));
+            $baseStats = collect(array_values($aggregatedStats));
+        }
 
         // 2. Get Item Counts (Iphone vs Android)
         $itemCountsQuery = DB::table('stock_outs')
@@ -1541,6 +1546,193 @@ class ReportController extends Controller
           \Illuminate\Support\Facades\Log::error('Ranking Report Error: ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
           return response()->json(['error' => 'Terjadi kesalahan saat memuat ranking: ' . $e->getMessage()], 500);
       }
+    }
+
+    /**
+     * Single-query PostgreSQL GROUP BY aggregation for getRankingReport.
+     * Eliminates chunk(2000) N+1 queries against tukar_tambahs and downgrades.
+     */
+    private function aggregateRankingBaseStatsPg(array $salesCategoriesExtended, ?string $startDate, ?string $endDate): \Illuminate\Support\Collection
+    {
+        $normalizedCats = array_values(array_unique(array_map(
+            static fn ($c) => strtolower(str_replace(' ', '_', $c)),
+            $salesCategoriesExtended
+        )));
+        $placeholders = implode(',', array_fill(0, count($normalizedCats), '?'));
+        $bindings = $normalizedCats;
+
+        $dateConditions = '';
+        if ($startDate && $endDate) {
+            $dateConditions = ' AND stock_outs.reporting_date BETWEEN ? AND ?';
+            $bindings[] = $startDate;
+            $bindings[] = $endDate;
+        } elseif ($startDate) {
+            $dateConditions = ' AND stock_outs.reporting_date >= ?';
+            $bindings[] = $startDate;
+        } elseif ($endDate) {
+            $dateConditions = ' AND stock_outs.reporting_date <= ?';
+            $bindings[] = $endDate;
+        }
+
+        $sql = <<<SQL
+            WITH tt_agg AS (
+                SELECT receipt_id,
+                       SUM(COALESCE(outgoing_price, 0))::double precision AS out_price,
+                       SUM(COALESCE(incoming_cost_price, 0))::double precision AS in_price
+                FROM tukar_tambahs
+                WHERE receipt_id IS NOT NULL
+                GROUP BY receipt_id
+            ),
+            dg_agg AS (
+                SELECT receipt_id,
+                       SUM(COALESCE(outgoing_price, 0))::double precision AS out_price,
+                       SUM(COALESCE(incoming_cost_price, 0))::double precision AS in_price
+                FROM downgrades
+                WHERE receipt_id IS NOT NULL
+                GROUP BY receipt_id
+            ),
+            base AS MATERIALIZED (
+                SELECT
+                    COALESCE(stock_outs.branch_id, users.branch_id) AS branch_id,
+                    COALESCE(stock_outs.online_shop_id, users.online_shop_id) AS online_shop_id,
+                    LOWER(REPLACE(COALESCE(stock_outs.category, ''), ' ', '_')) AS cat,
+                    LOWER(COALESCE(stock_outs.sub_category, '')) AS sub_cat,
+                    CASE
+                        WHEN LOWER(REPLACE(COALESCE(stock_outs.category, ''), ' ', '_')) = 'tukar_tambah' THEN 'tukar_tambah'
+                        WHEN LOWER(REPLACE(COALESCE(stock_outs.category, ''), ' ', '_')) IN (
+                            'shopee','orderan_online','penjualan_offline','penjualan_store','penjualan_online_toko',
+                            'pos','sale','bundling','brand_ambassador','event_/_sponsorship','event_sponsorship',
+                            'dp','pelunasan_dp'
+                        ) THEN 'base_sale'
+                        WHEN LOWER(COALESCE(stock_outs.notes, '')) LIKE '%barang angkat%'
+                          OR LOWER(COALESCE(stock_outs.notes, '')) LIKE '%angkat barang%'
+                          OR LOWER(COALESCE(stock_outs.notes, '')) LIKE '%angkat_barang%'
+                          OR LOWER(COALESCE(stock_outs.sales_account, '')) LIKE '%barang angkat%'
+                          OR LOWER(COALESCE(stock_outs.sales_account, '')) LIKE '%angkat barang%'
+                          OR LOWER(COALESCE(stock_outs.sales_account, '')) LIKE '%angkat_barang%'
+                          OR LOWER(REPLACE(COALESCE(stock_outs.category, ''), ' ', '_')) = 'angkat_barang'
+                        THEN 'angkat_barang'
+                        WHEN LOWER(REPLACE(COALESCE(stock_outs.category, ''), ' ', '_')) = 'downgrade'
+                          OR LOWER(COALESCE(stock_outs.notes, '')) LIKE '%downgrade%'
+                          OR LOWER(COALESCE(stock_outs.sales_account, '')) LIKE '%downgrade%'
+                        THEN 'downgrade'
+                        WHEN LOWER(REPLACE(COALESCE(stock_outs.category, ''), ' ', '_')) = 'refund'
+                          OR LOWER(COALESCE(stock_outs.notes, '')) LIKE '%refund%'
+                          OR LOWER(COALESCE(stock_outs.sales_account, '')) LIKE '%refund%'
+                        THEN 'refund'
+                        WHEN LOWER(REPLACE(COALESCE(stock_outs.category, ''), ' ', '_')) = 'balancing' THEN 'balancing'
+                        WHEN LOWER(REPLACE(COALESCE(stock_outs.category, ''), ' ', '_')) = 'refund_dp'
+                          OR LOWER(COALESCE(stock_outs.notes, '')) LIKE '%refund dp%'
+                          OR LOWER(COALESCE(stock_outs.sales_account, '')) LIKE '%refund dp%'
+                        THEN 'refund_dp'
+                        ELSE 'ignored'
+                    END AS sale_type,
+                    CASE
+                        WHEN LOWER(REPLACE(COALESCE(stock_outs.category, ''), ' ', '_')) = 'balancing'
+                            THEN COALESCE(stock_outs.selling_price, 0)::double precision
+                        WHEN LOWER(REPLACE(COALESCE(stock_outs.category, ''), ' ', '_')) IN ('dp', 'pelunasan_dp')
+                            THEN GREATEST(0, ABS(COALESCE(stock_outs.paid_amount, 0)::double precision))
+                        ELSE GREATEST(0, ABS(COALESCE(stock_outs.selling_price, 0)::double precision))
+                    END AS raw_price,
+                    COALESCE(sp.sp_total, 0)::double precision AS raw_sp_total,
+                    COALESCE(tt_agg.out_price, 0)::double precision AS tt_out,
+                    COALESCE(tt_agg.in_price, 0)::double precision AS tt_in,
+                    COALESCE(dg_agg.out_price, 0)::double precision AS dg_out,
+                    COALESCE(dg_agg.in_price, 0)::double precision AS dg_in
+                FROM stock_outs
+                LEFT JOIN users ON stock_outs.user_id = users.id
+                LEFT JOIN tt_agg ON tt_agg.receipt_id = stock_outs.receipt_id
+                LEFT JOIN dg_agg ON dg_agg.receipt_id = stock_outs.receipt_id
+                LEFT JOIN LATERAL (
+                    SELECT SUM(
+                        CASE
+                            WHEN (el->>'amount') ~ '^-?[0-9]+(\.[0-9]+)?$'
+                            THEN ABS((el->>'amount')::double precision)
+                            ELSE 0
+                        END
+                    ) AS sp_total
+                    FROM jsonb_array_elements(
+                        CASE
+                            WHEN stock_outs.split_payments IS NOT NULL
+                             AND stock_outs.split_payments::text ~ '^\s*\['
+                            THEN stock_outs.split_payments::jsonb
+                            ELSE NULL
+                        END
+                    ) AS el
+                ) sp ON stock_outs.split_payments IS NOT NULL
+                WHERE stock_outs.deleted_at IS NULL
+                  AND LOWER(REPLACE(stock_outs.category, ' ', '_')) IN ({$placeholders})
+                  AND LOWER(REPLACE(stock_outs.category, ' ', '_')) <> 'cancel_penjualan'
+                  {$dateConditions}
+            ),
+            computed AS MATERIALIZED (
+                SELECT
+                    branch_id,
+                    online_shop_id,
+                    cat,
+                    sub_cat,
+                    sale_type,
+                    CASE
+                        WHEN (CASE WHEN cat = 'balancing' AND raw_price < 0 THEN -raw_sp_total ELSE raw_sp_total END) > 0
+                         AND cat <> 'balancing'
+                        THEN LEAST(raw_sp_total, raw_price)
+                        ELSE raw_price
+                    END AS eff_price,
+                    tt_out, tt_in, dg_out, dg_in
+                FROM base
+            )
+            SELECT
+                branch_id,
+                online_shop_id,
+                SUM(CASE
+                    WHEN sale_type IN ('base_sale', 'balancing') THEN eff_price
+                    WHEN sale_type = 'tukar_tambah' THEN CASE WHEN tt_out > 0 THEN tt_out ELSE eff_price END
+                    WHEN sale_type = 'downgrade' THEN CASE WHEN dg_out > 0 OR dg_in > 0 THEN dg_out ELSE 0 END
+                    ELSE 0
+                END)::double precision AS sales_omset,
+                SUM(CASE
+                    WHEN sale_type IN ('base_sale', 'balancing') THEN eff_price
+                    WHEN sale_type = 'tukar_tambah' THEN (CASE WHEN tt_out > 0 THEN tt_out ELSE eff_price END) - tt_in
+                    WHEN sale_type = 'downgrade' THEN CASE WHEN dg_out > 0 OR dg_in > 0 THEN dg_out - dg_in ELSE -eff_price END
+                    WHEN sale_type IN ('refund', 'angkat_barang', 'refund_dp') THEN -eff_price
+                    ELSE 0
+                END)::double precision AS omset_bersih,
+                SUM(CASE WHEN sale_type IN ('base_sale', 'balancing', 'tukar_tambah', 'downgrade') THEN 1 ELSE 0 END)::integer AS transaction_count,
+                SUM(CASE WHEN sale_type IN ('base_sale', 'balancing') AND cat = 'dp' THEN eff_price ELSE 0 END)::double precision AS dp_amount,
+                SUM(CASE WHEN sale_type IN ('base_sale', 'balancing') AND cat = 'pelunasan_dp' THEN eff_price ELSE 0 END)::double precision AS pelunasan_dp_amount,
+                SUM(CASE WHEN sale_type IN ('base_sale', 'balancing') AND sub_cat = 'balancing_penjualan_terlewat' THEN eff_price ELSE 0 END)::double precision AS balancing_penjualan_amount,
+                SUM(CASE WHEN sale_type IN ('base_sale', 'balancing') AND sub_cat = 'balancing_metode_pembayaran' THEN eff_price ELSE 0 END)::double precision AS balancing_pembayaran_amount,
+                SUM(CASE WHEN sale_type IN ('refund', 'refund_dp') THEN 1 ELSE 0 END)::integer AS refund_count,
+                SUM(CASE WHEN sale_type IN ('refund', 'refund_dp') THEN eff_price ELSE 0 END)::double precision AS refund_amount,
+                SUM(CASE WHEN sale_type = 'refund_dp' THEN eff_price ELSE 0 END)::double precision AS refund_dp_amount,
+                SUM(CASE WHEN sale_type = 'angkat_barang' THEN 1 ELSE 0 END)::integer AS ab_count,
+                SUM(CASE WHEN sale_type = 'angkat_barang' THEN eff_price ELSE 0 END)::double precision AS ab_amount
+            FROM computed
+            GROUP BY branch_id, online_shop_id
+        SQL;
+
+        // Scope SET LOCAL jit = off strictly to this query transaction (never alters server config).
+        $rows = DB::transaction(static function () use ($sql, $bindings) {
+            DB::statement('SET LOCAL jit = off');
+            return DB::select($sql, $bindings);
+        });
+
+        return collect($rows)->map(static fn ($row) => [
+            'branch_id' => $row->branch_id,
+            'online_shop_id' => $row->online_shop_id,
+            'sales_omset' => (float) $row->sales_omset,
+            'omset_bersih' => (float) $row->omset_bersih,
+            'transaction_count' => (int) $row->transaction_count,
+            'dp_amount' => (float) $row->dp_amount,
+            'pelunasan_dp_amount' => (float) $row->pelunasan_dp_amount,
+            'balancing_penjualan_amount' => (float) $row->balancing_penjualan_amount,
+            'balancing_pembayaran_amount' => (float) $row->balancing_pembayaran_amount,
+            'refund_count' => (int) $row->refund_count,
+            'refund_amount' => (float) $row->refund_amount,
+            'ab_count' => (int) $row->ab_count,
+            'ab_amount' => (float) $row->ab_amount,
+            'refund_dp_amount' => (float) $row->refund_dp_amount,
+        ]);
     }
 
     public function getReportFilters(Request $request)
