@@ -1695,7 +1695,7 @@ class ReportController extends Controller
                 WHERE receipt_id IS NOT NULL
                 GROUP BY receipt_id
             ),
-            classified AS (
+            base AS MATERIALIZED (
                 SELECT
                     COALESCE(stock_outs.branch_id, users.branch_id) AS branch_id,
                     COALESCE(stock_outs.online_shop_id, users.online_shop_id) AS online_shop_id,
@@ -1738,21 +1738,7 @@ class ReportController extends Controller
                             THEN GREATEST(0, ABS(COALESCE(stock_outs.paid_amount, 0)::double precision))
                         ELSE GREATEST(0, ABS(COALESCE(stock_outs.selling_price, 0)::double precision))
                     END AS raw_price,
-                    CASE
-                        WHEN stock_outs.split_payments IS NOT NULL
-                         AND stock_outs.split_payments::text ~ '^\s*\['
-                        THEN COALESCE((
-                            SELECT SUM(
-                                CASE
-                                    WHEN (el->>'amount') ~ '^-?[0-9]+(\.[0-9]+)?$'
-                                    THEN ABS((el->>'amount')::double precision)
-                                    ELSE 0
-                                END
-                            )
-                            FROM jsonb_array_elements(stock_outs.split_payments::jsonb) AS el
-                        ), 0)::double precision
-                        ELSE 0::double precision
-                    END AS raw_sp_total,
+                    COALESCE(sp.sp_total, 0)::double precision AS raw_sp_total,
                     COALESCE(tt_agg.out_price, 0)::double precision AS tt_out,
                     COALESCE(tt_agg.in_price, 0)::double precision AS tt_in,
                     COALESCE(dg_agg.out_price, 0)::double precision AS dg_out,
@@ -1761,12 +1747,29 @@ class ReportController extends Controller
                 LEFT JOIN users ON stock_outs.user_id = users.id
                 LEFT JOIN tt_agg ON tt_agg.receipt_id = stock_outs.receipt_id
                 LEFT JOIN dg_agg ON dg_agg.receipt_id = stock_outs.receipt_id
+                LEFT JOIN LATERAL (
+                    SELECT SUM(
+                        CASE
+                            WHEN (el->>'amount') ~ '^-?[0-9]+(\.[0-9]+)?$'
+                            THEN ABS((el->>'amount')::double precision)
+                            ELSE 0
+                        END
+                    ) AS sp_total
+                    FROM jsonb_array_elements(
+                        CASE
+                            WHEN stock_outs.split_payments IS NOT NULL
+                             AND stock_outs.split_payments::text ~ '^\s*\['
+                            THEN stock_outs.split_payments::jsonb
+                            ELSE NULL
+                        END
+                    ) AS el
+                ) sp ON stock_outs.split_payments IS NOT NULL
                 WHERE stock_outs.deleted_at IS NULL
                   AND LOWER(REPLACE(stock_outs.category, ' ', '_')) IN ({$placeholders})
                   AND LOWER(REPLACE(stock_outs.category, ' ', '_')) <> 'cancel_penjualan'
                   {$dateConditions}
             ),
-            computed AS (
+            computed AS MATERIALIZED (
                 SELECT
                     branch_id,
                     online_shop_id,
@@ -1780,7 +1783,7 @@ class ReportController extends Controller
                         ELSE raw_price
                     END AS eff_price,
                     tt_out, tt_in, dg_out, dg_in
-                FROM classified
+                FROM base
             )
             SELECT
                 branch_id,
@@ -1812,7 +1815,11 @@ class ReportController extends Controller
             GROUP BY branch_id, online_shop_id
         SQL;
 
-        $rows = DB::select($sql, $bindings);
+        // Scope SET LOCAL jit = off strictly to this query transaction (never alters server config).
+        $rows = DB::transaction(static function () use ($sql, $bindings) {
+            DB::statement('SET LOCAL jit = off');
+            return DB::select($sql, $bindings);
+        });
 
         return collect($rows)->map(static fn ($row) => [
             'branch_id' => $row->branch_id,
