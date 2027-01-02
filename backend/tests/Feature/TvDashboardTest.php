@@ -924,6 +924,7 @@ class TvDashboardTest extends TestCase
                 'name' => 'TV Revoked',
                 'token_hash' => hash('sha256', $revokedToken),
                 'is_revoked' => true,
+                'paired_by' => 1,
                 'created_at' => now(),
                 'updated_at' => now(),
             ],
