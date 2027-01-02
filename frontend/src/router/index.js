@@ -896,6 +896,10 @@ router.beforeEach(async (to, from, next) => {
 
     // Check if route is for guests only (like login)
     if (to.meta.requiresGuest && authStore.isAuthenticated) {
+        const redirect = to.query.redirect
+        if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')) {
+            return next(redirect)
+        }
         return next({ name: authStore.userRole === 'analist' ? 'BranchRanking' : 'Dashboard' })
     }
 

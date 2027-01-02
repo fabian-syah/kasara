@@ -17,7 +17,7 @@ const approving = ref(false)
 const error = ref('')
 const successDevice = ref(null)
 
-const isLoggedIn = computed(() => Boolean(localStorage.getItem('token')))
+const isLoggedIn = computed(() => authStore.isAuthenticated || Boolean(localStorage.getItem('auth_token')))
 
 const loadSession = async () => {
   if (!code.value) {
