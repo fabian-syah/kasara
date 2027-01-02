@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onUnmounted } from "vue";
-import { useRouter } from "vue-router";
+import { useRouter, useRoute } from "vue-router";
 import { useAuthStore } from "../../store/auth";
 import { useThemeStore } from "../../store/theme";
 import {
@@ -17,6 +17,7 @@ import {
 } from "lucide-vue-next";
 
 const router = useRouter();
+const route = useRoute();
 const authStore = useAuthStore();
 const themeStore = useThemeStore();
 
@@ -69,7 +70,11 @@ async function handleLogin() {
     });
 
     if (result.success) {
-      router.push("/");
+      const redirect = route.query.redirect;
+      const safeTarget = typeof redirect === "string" && redirect.startsWith("/") && !redirect.startsWith("//")
+        ? redirect
+        : "/";
+      router.push(safeTarget);
     } else {
       // Check if rate limited (429)
       if (result.status === 429 || (result.error && result.error.includes('Too many'))) {

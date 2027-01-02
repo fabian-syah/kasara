@@ -197,134 +197,166 @@ class _TvShellScreenState extends State<TvShellScreen> {
     final session = c.pairingSession;
     final mins = c.pairingRemainingSec ~/ 60;
     final secs = (c.pairingRemainingSec % 60).toString().padLeft(2, '0');
+    final size = MediaQuery.sizeOf(context);
+    final isLandscapeShort = size.width > size.height && size.height < 640;
+    final qrSize = isLandscapeShort ? (size.height * 0.62).clamp(130.0, 210.0) : 210.0;
+
+    final qrWidget = session == null
+        ? const SizedBox.shrink()
+        : Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF6F4EF),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: p.borderHero, width: 2),
+            ),
+            child: QrImageView(
+              data: session.activationUrl,
+              size: qrSize,
+              backgroundColor: const Color(0xFFF6F4EF),
+            ),
+          );
+
+    final infoColumn = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment:
+          isLandscapeShort ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+      children: [
+        Text(
+          'AKTIVASI KASARA TV',
+          textAlign: isLandscapeShort ? TextAlign.left : TextAlign.center,
+          style: TextStyle(
+            color: p.textPrimary,
+            fontSize: isLandscapeShort ? 20 : 24,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 2.0,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (c.isEnrolling && session == null) ...[
+          TvLottieBadge.loading(width: 60, height: 22, color: p.accent),
+          const SizedBox(height: 10),
+          Text(
+            'Menyiapkan kode QR aktivasi...',
+            style: TextStyle(color: p.textSecondary, fontSize: 15),
+          ),
+        ] else if (session != null) ...[
+          Text(
+            'Scan QR dengan HP, login, lalu tekan Hubungkan TV.',
+            textAlign: isLandscapeShort ? TextAlign.left : TextAlign.center,
+            style: TextStyle(color: p.textSecondary, fontSize: 13),
+          ),
+          if (!isLandscapeShort) ...[
+            const SizedBox(height: 18),
+            qrWidget,
+          ],
+          const SizedBox(height: 14),
+          Text(
+            'KODE AKTIVASI',
+            style: TextStyle(
+              color: p.textSecondary,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 2.0,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            session.pairingCode,
+            style: TextStyle(
+              color: p.accentBright,
+              fontSize: isLandscapeShort ? 26 : 28,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 5.0,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Diperbarui otomatis dalam $mins:$secs',
+            style: TextStyle(color: p.textMuted, fontSize: 12),
+          ),
+        ] else ...[
+          Text(
+            c.enrollError.isNotEmpty
+                ? c.enrollError
+                : 'Gagal membuat kode QR aktivasi TV.',
+            textAlign: isLandscapeShort ? TextAlign.left : TextAlign.center,
+            style: const TextStyle(
+              color: Color(0xFFE07A7A),
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: () => c.startPairingSession(),
+            style: FilledButton.styleFrom(
+              backgroundColor: p.badgeBg,
+              foregroundColor: p.badgeText,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 28,
+                vertical: 14,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            child: const Text(
+              'COBA LAGI',
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
 
     return Container(
       color: p.bgCanvas,
       alignment: Alignment.center,
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isLandscapeShort ? 14 : 24),
       child: SingleChildScrollView(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 540),
+          constraints: BoxConstraints(maxWidth: isLandscapeShort ? 680 : 540),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 34),
+            padding: EdgeInsets.symmetric(
+              horizontal: isLandscapeShort ? 24 : 32,
+              vertical: isLandscapeShort ? 18 : 34,
+            ),
             decoration: BoxDecoration(
               color: p.bgCard,
               borderRadius: BorderRadius.circular(24),
               border: Border.all(color: p.border),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 58,
-                  height: 58,
-                  decoration: BoxDecoration(
-                    color: p.badgeBg,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Icon(Icons.tv_rounded, color: p.badgeText, size: 32),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'AKTIVASI KASARA TV',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2.0,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (c.isEnrolling && session == null) ...[
-                  TvLottieBadge.loading(width: 60, height: 22, color: p.accent),
-                  const SizedBox(height: 10),
-                  Text(
-                    'Menyiapkan kode QR aktivasi...',
-                    style: TextStyle(color: p.textSecondary, fontSize: 15),
-                  ),
-                ] else if (session != null) ...[
-                  Text(
-                    'Scan QR dengan HP, login, lalu tekan Hubungkan TV.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: p.textSecondary, fontSize: 13),
-                  ),
-                  const SizedBox(height: 18),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF6F4EF),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: p.borderHero, width: 2),
-                    ),
-                    child: QrImageView(
-                      data: session.activationUrl,
-                      size: 210,
-                      backgroundColor: const Color(0xFFF6F4EF),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'KODE AKTIVASI',
-                    style: TextStyle(
-                      color: p.textSecondary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 2.0,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    session.pairingCode,
-                    style: TextStyle(
-                      color: p.accentBright,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 5.0,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Diperbarui otomatis dalam $mins:$secs',
-                    style: TextStyle(color: p.textMuted, fontSize: 12),
-                  ),
-                ] else ...[
-                  Text(
-                    c.enrollError.isNotEmpty
-                        ? c.enrollError
-                        : 'Gagal membuat kode QR aktivasi TV.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Color(0xFFE07A7A),
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  FilledButton(
-                    onPressed: () => c.startPairingSession(),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: p.badgeBg,
-                      foregroundColor: p.badgeText,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 28,
-                        vertical: 14,
+            child: isLandscapeShort && session != null
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      qrWidget,
+                      const SizedBox(width: 24),
+                      Expanded(child: infoColumn),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 58,
+                        height: 58,
+                        decoration: BoxDecoration(
+                          color: p.badgeBg,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Icon(Icons.tv_rounded,
+                            color: p.badgeText, size: 32),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    child: const Text(
-                      'COBA LAGI',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.4,
-                      ),
-                    ),
+                      const SizedBox(height: 16),
+                      infoColumn,
+                    ],
                   ),
-                ],
-              ],
-            ),
           ),
         ),
       ),
