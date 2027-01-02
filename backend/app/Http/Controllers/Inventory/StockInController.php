@@ -672,30 +672,38 @@ class StockInController extends Controller
                         })
                         ->orWhereRaw('LOWER(description) LIKE ?', ["%{$lowKeyword}%"]);
 
-                        if ($type === 'hp') {
-                            $matchingDetails = ProductDetail::with(['downgrade', 'tukarTambah', 'refund', 'unitExchange'])
-                                ->whereRaw('LOWER(imei) LIKE ?', ["%{$lowKeyword}%"])
-                                ->get();
-
-                            if ($matchingDetails->isNotEmpty()) {
-                                $possibleRefIds = [];
-                                foreach ($matchingDetails as $det) {
-                                    $possibleRefIds[] = (string)$det->id;
-                                    if ($det->downgrade_id && $det->downgrade) {
-                                        $possibleRefIds[] = 'DG IN: ' . $det->downgrade->receipt_id;
-                                    }
-                                    if ($det->tukar_tambah_id && $det->tukarTambah) {
-                                        $possibleRefIds[] = 'TT IN: ' . $det->tukarTambah->receipt_id;
-                                    }
-                                    if ($det->refund_id && $det->refund) {
-                                        $possibleRefIds[] = 'Refund: ' . $det->refund->receipt_id;
-                                    }
-                                    if ($det->unit_exchange_id && $det->unitExchange) {
-                                        $possibleRefIds[] = 'Exchange IN: ' . $det->unitExchange->receipt_id;
-                                    }
-                                }
-                                $sub->orWhereIn('reference_id', array_unique($possibleRefIds));
-                            }
+                        if ($type === 'hp' && $lowKeyword !== '') {
+                            $likePattern = "%{$lowKeyword}%";
+                            $sub->orWhereExists(function ($ex) use ($likePattern) {
+                                $ex->select(DB::raw(1))
+                                    ->from('product_details as pd')
+                                    ->whereRaw('LOWER(pd.imei) LIKE ?', [$likePattern])
+                                    ->whereRaw("inventory_logs.reference_id = CAST(pd.id AS TEXT)");
+                            })->orWhereExists(function ($ex) use ($likePattern) {
+                                $ex->select(DB::raw(1))
+                                    ->from('product_details as pd')
+                                    ->join('downgrades as dg', 'pd.downgrade_id', '=', 'dg.id')
+                                    ->whereRaw('LOWER(pd.imei) LIKE ?', [$likePattern])
+                                    ->whereRaw("inventory_logs.reference_id = ('DG IN: ' || dg.receipt_id)");
+                            })->orWhereExists(function ($ex) use ($likePattern) {
+                                $ex->select(DB::raw(1))
+                                    ->from('product_details as pd')
+                                    ->join('tukar_tambahs as tt', 'pd.tukar_tambah_id', '=', 'tt.id')
+                                    ->whereRaw('LOWER(pd.imei) LIKE ?', [$likePattern])
+                                    ->whereRaw("inventory_logs.reference_id = ('TT IN: ' || tt.receipt_id)");
+                            })->orWhereExists(function ($ex) use ($likePattern) {
+                                $ex->select(DB::raw(1))
+                                    ->from('product_details as pd')
+                                    ->join('refunds as rf', 'pd.refund_id', '=', 'rf.id')
+                                    ->whereRaw('LOWER(pd.imei) LIKE ?', [$likePattern])
+                                    ->whereRaw("inventory_logs.reference_id = ('Refund: ' || rf.receipt_id)");
+                            })->orWhereExists(function ($ex) use ($likePattern) {
+                                $ex->select(DB::raw(1))
+                                    ->from('product_details as pd')
+                                    ->join('unit_exchanges as ue', 'pd.unit_exchange_id', '=', 'ue.id')
+                                    ->whereRaw('LOWER(pd.imei) LIKE ?', [$likePattern])
+                                    ->whereRaw("inventory_logs.reference_id = ('Exchange IN: ' || ue.receipt_id)");
+                            });
                         }
                     });
                 }

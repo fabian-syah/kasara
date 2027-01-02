@@ -624,62 +624,9 @@ class AuditController extends Controller
                         }
                     };
 
-                    // AUTO-REPAIR: Scoped to the active slice so monthly/filtered views don't scan/lock all branches
-                    $unmappedQuery = DB::table('stock_outs')
-                        ->leftJoin('users', 'stock_outs.user_id', '=', 'users.id')
-                        ->whereNull('stock_outs.deleted_at')
-                        ->whereIn(DB::raw("LOWER(REPLACE(stock_outs.category, ' ', '_'))"), $normalizedSalesCategories)
-                        ->where(function ($q) {
-                            $q->whereNull('stock_outs.inventory_user_id')
-                                ->orWhereRaw('stock_outs.inventory_user_id = stock_outs.user_id');
-                        })
-                        ->whereNotNull('stock_outs.sales_account')
-                        ->whereBetween('stock_outs.reporting_date', [$startDate, $endDate]);
-                    $applyLocationScope($unmappedQuery);
-
-                    $unmappedNames = $unmappedQuery->distinct()->pluck('stock_outs.sales_account');
-
-                    if ($unmappedNames->isNotEmpty()) {
-                        $allUsers = \App\Models\User::select(['id', 'name', 'full_name'])->orderBy('id')->get();
-                        $usersMap = [];
-                        foreach ($unmappedNames as $typedName) {
-                            $cleanTyped = strtolower(trim($typedName));
-                            if (!$cleanTyped)
-                                continue;
-
-                            $matchedUser = $allUsers->first(function ($u) use ($cleanTyped) {
-                                return strtolower(trim($u->name ?? '')) === $cleanTyped
-                                    || strtolower(trim($u->full_name ?? '')) === $cleanTyped;
-                            });
-
-                            if ($matchedUser) {
-                                $usersMap[$typedName] = $matchedUser->id;
-                            }
-                        }
-
-                        foreach ($usersMap as $name => $userId) {
-                            $updateQuery = DB::table('stock_outs')
-                                ->whereNull('deleted_at')
-                                ->whereIn(DB::raw("LOWER(REPLACE(category, ' ', '_'))"), $normalizedSalesCategories)
-                                ->where(function ($q) {
-                                    $q->whereNull('inventory_user_id')
-                                        ->orWhereRaw('inventory_user_id = user_id');
-                                })
-                                ->where('sales_account', $name)
-                                ->whereBetween('reporting_date', [$startDate, $endDate])
-                                ->where(function ($q) use ($userId) {
-                                    $q->whereNull('inventory_user_id')->orWhere('inventory_user_id', '!=', $userId);
-                                });
-                            if ($requestedBranchId) {
-                                $updateQuery->where('branch_id', $requestedBranchId);
-                            } elseif ($requestedOnlineShopId) {
-                                $updateQuery->where('online_shop_id', $requestedOnlineShopId);
-                            } elseif ($requestedWarehouseId) {
-                                $updateQuery->where('warehouse_id', $requestedWarehouseId);
-                            }
-                            $updateQuery->update(['inventory_user_id' => $userId]);
-                        }
-                    }
+                    // Note: removed AUTO-REPAIR UPDATE stock_outs loop from this GET endpoint.
+                    // Mutating/locking stock_outs inside GET /api/audit/sales caused 30s timeouts
+                    // on wide date ranges (e.g. period=all). Backfills must run via Artisan CLI.
 
                     $baseQuery->where(function ($q) use ($startDate, $endDate, $startTS, $endTS) {
                         $q->whereBetween('stock_outs.reporting_date', [$startDate, $endDate])
