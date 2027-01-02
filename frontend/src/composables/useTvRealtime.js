@@ -139,6 +139,7 @@ export function useTvRealtime({ onUpdate, getCurrentPage }) {
       await tvClient.post('/tv/heartbeat', {
         current_page: getCurrentPage?.() || 'dashboard',
         app_version: APP_VERSION,
+        platform: 'web',
       })
       isOnline.value = true
     } catch (err) {
@@ -146,6 +147,7 @@ export function useTvRealtime({ onUpdate, getCurrentPage }) {
         onUpdate?.('tv_revoked')
         return
       }
+      console.warn('[TV heartbeat failed]', err?.response?.status, err?.response?.data?.message || err?.message)
       isOnline.value = false
     }
   }

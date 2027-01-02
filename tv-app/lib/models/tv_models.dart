@@ -29,27 +29,65 @@ class CachedEntry<T> {
   }
 }
 
-class TvEnrollResponse {
-  const TvEnrollResponse({
-    required this.deviceId,
-    required this.name,
-    required this.token,
+class TvPairingSession {
+  const TvPairingSession({
+    required this.pairingCode,
+    required this.pairingSecret,
+    required this.activationUrl,
+    required this.expiresAt,
+    this.platform = 'flutter',
+    this.pollIntervalSeconds = 3,
+  });
+
+  final String pairingCode;
+  final String pairingSecret;
+  final String activationUrl;
+  final DateTime expiresAt;
+  final String platform;
+  final int pollIntervalSeconds;
+
+  factory TvPairingSession.fromJson(Map<String, dynamic> json) {
+    final expiresRaw = json['expires_at']?.toString() ?? '';
+    return TvPairingSession(
+      pairingCode: (json['pairing_code'] ?? '').toString(),
+      pairingSecret: (json['pairing_secret'] ?? '').toString(),
+      activationUrl: (json['activation_url'] ?? '').toString(),
+      expiresAt: DateTime.tryParse(expiresRaw) ??
+          DateTime.now().toUtc().add(const Duration(minutes: 5)),
+      platform: (json['platform'] ?? 'flutter').toString(),
+      pollIntervalSeconds: json['poll_interval_seconds'] == null
+          ? 3
+          : _toInt(json['poll_interval_seconds']),
+    );
+  }
+}
+
+class TvPairingPollResult {
+  const TvPairingPollResult({
+    required this.status,
+    this.token,
+    this.deviceId,
+    this.name,
     this.branchId,
     this.heartbeatIntervalSeconds = 30,
   });
 
-  final int deviceId;
-  final String name;
+  final String status; // 'pending' | 'approved'
+  final String? token;
+  final int? deviceId;
+  final String? name;
   final int? branchId;
-  final String token;
   final int heartbeatIntervalSeconds;
 
-  factory TvEnrollResponse.fromJson(Map<String, dynamic> json) {
-    return TvEnrollResponse(
-      deviceId: _toInt(json['device_id']),
-      name: (json['name'] ?? '').toString(),
+  bool get isApproved => status == 'approved' && (token?.isNotEmpty ?? false);
+
+  factory TvPairingPollResult.fromJson(Map<String, dynamic> json) {
+    return TvPairingPollResult(
+      status: (json['status'] ?? 'pending').toString(),
+      token: json['token']?.toString(),
+      deviceId: json['device_id'] == null ? null : _toInt(json['device_id']),
+      name: json['name']?.toString(),
       branchId: json['branch_id'] == null ? null : _toInt(json['branch_id']),
-      token: (json['token'] ?? '').toString(),
       heartbeatIntervalSeconds: json['heartbeat_interval_seconds'] == null
           ? 30
           : _toInt(json['heartbeat_interval_seconds']),

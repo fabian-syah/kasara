@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:web_socket_client/web_socket_client.dart';
 import '../core/config.dart';
 import 'tv_api_service.dart';
@@ -170,7 +171,8 @@ class TvRealtimeService {
     } on TvRevokedException catch (e) {
       stop();
       onRevoked(e.message);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[TV heartbeat failed] $e');
       onConnectionChanged(wsConnected: _wsConnected, isOnline: false);
     }
   }

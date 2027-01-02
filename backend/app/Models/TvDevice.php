@@ -54,6 +54,31 @@ class TvDevice extends Model
             return false;
         }
 
-        return $this->last_seen_at->greaterThanOrEqualTo(now()->subSeconds(self::HEARTBEAT_TIMEOUT_SECONDS));
+        return $this->last_seen_at->utc()->greaterThanOrEqualTo(now()->utc()->subSeconds(self::HEARTBEAT_TIMEOUT_SECONDS));
+    }
+
+    public static function normalizePlatform(?string $platform, bool $hasPairedUser = false): string
+    {
+        $val = strtolower(trim((string) $platform));
+        if ($val === 'web' || $val === 'flutter') {
+            return $val;
+        }
+        return $hasPairedUser ? 'web' : 'flutter';
+    }
+
+    public static function nextAutoName(?int $branchId, ?string $branchName = null): string
+    {
+        $label = $branchName ? trim($branchName) : 'Pusat';
+        $prefix = "TV {$label}";
+
+        $query = self::query();
+        if ($branchId !== null) {
+            $query->where('branch_id', $branchId);
+        } else {
+            $query->whereNull('branch_id');
+        }
+
+        $count = $query->count();
+        return "{$prefix} " . ($count + 1);
     }
 }

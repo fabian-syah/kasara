@@ -17,10 +17,12 @@ import {
     User,
     Users,
     Type,
-    FileText
+    FileText,
+    Tv
 } from "lucide-vue-next";
 import { useRouter } from "vue-router";
 import AnimatedThemeToggle from "../common/AnimatedThemeToggle.vue";
+import TvDownloadModal from "../tv/TvDownloadModal.vue";
 
 const emit = defineEmits(['toggle-mobile-menu', 'toggle-sidebar']);
 const router = useRouter();
@@ -29,6 +31,7 @@ const authStore = useAuthStore();
 const themeStore = useThemeStore();
 
 const isUserMenuOpen = ref(false);
+const isTvDownloadOpen = ref(false);
 
 function closeMenus() {
     isUserMenuOpen.value = false;
@@ -81,6 +84,17 @@ const isTokoOffline = computed(() => authStore.hasRole('toko_offline') || authSt
 
         <!-- Right Side -->
         <div class="flex items-center gap-1 sm:gap-2">
+
+            <!-- Download TV App (all logged-in roles) -->
+            <button
+                type="button"
+                @click="isTvDownloadOpen = true"
+                title="Download TV App"
+                class="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition-colors"
+            >
+                <Tv :size="16" />
+                <span class="hidden sm:inline">Download TV App</span>
+            </button>
 
             <!-- Dark mode quick toggle -->
             <div class="hidden md:block mr-2">
@@ -221,4 +235,5 @@ const isTokoOffline = computed(() => authStore.hasRole('toko_offline') || authSt
             </div>
         </div>
     </header>
+    <TvDownloadModal :open="isTvDownloadOpen" @close="isTvDownloadOpen = false" />
 </template>

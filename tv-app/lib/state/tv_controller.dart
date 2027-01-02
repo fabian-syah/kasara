@@ -72,6 +72,11 @@ class TvController extends ChangeNotifier {
   bool isEnrolling = false;
   String enrollError = '';
 
+  TvPairingSession? pairingSession;
+  int pairingRemainingSec = 0;
+  Timer? _pairingPollTimer;
+  Timer? _pairingTickTimer;
+
   DateTime? lastUpdatedWib;
   double lastSaleDelta = 0;
   int saleFlashCount = 0;
@@ -152,7 +157,7 @@ class TvController extends ChangeNotifier {
     _notify();
 
     if (!isEnrolled) {
-      await enroll();
+      await startPairingSession();
     }
 
     if (isEnrolled && !isRevoked) {
@@ -163,26 +168,49 @@ class TvController extends ChangeNotifier {
     }
   }
 
-  Future<bool> enroll() async {
+  void _stopPairingTimers() {
+    _pairingPollTimer?.cancel();
+    _pairingPollTimer = null;
+    _pairingTickTimer?.cancel();
+    _pairingTickTimer = null;
+  }
+
+  Future<bool> startPairingSession() async {
     if (isEnrolling) return false;
+    _stopPairingTimers();
     isEnrolling = true;
     enrollError = '';
     _notify();
 
     try {
       final uuid = await _storage.getOrCreateDeviceUuid();
-      final res = await _api.enroll(deviceUuid: uuid);
-      await _storage.setToken(res.token);
-      _api.setToken(res.token);
-      isEnrolled = true;
+      final session = await _api.createPairingSession(deviceUuid: uuid);
+      pairingSession = session;
       isRevoked = false;
       isOnline = true;
       enrollError = '';
-      _notify();
-      flashHints(const Duration(seconds: 8));
-      resetIdleTimer();
-      _realtime.start();
-      await refreshCurrent('enrolled');
+
+      void updateRemaining() {
+        final diff = session.expiresAt
+            .toUtc()
+            .difference(DateTime.now().toUtc())
+            .inSeconds;
+        pairingRemainingSec = diff < 0 ? 0 : diff;
+        _notify();
+        if (pairingRemainingSec <= 0 && !isEnrolled && !isRevoked) {
+          startPairingSession();
+        }
+      }
+
+      updateRemaining();
+      _pairingTickTimer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => updateRemaining(),
+      );
+      _pairingPollTimer = Timer.periodic(
+        Duration(seconds: session.pollIntervalSeconds.clamp(2, 10)),
+        (_) => _pollPairingSession(),
+      );
       return true;
     } on TvRevokedException catch (e) {
       await _handleRevoked(e.message);
@@ -194,7 +222,7 @@ class TvController extends ChangeNotifier {
       return false;
     } catch (_) {
       isOnline = false;
-      enrollError = 'Tidak dapat terhubung ke server untuk mendaftarkan TV.';
+      enrollError = 'Tidak dapat terhubung ke server untuk membuat kode QR.';
       _notify();
       return false;
     } finally {
@@ -202,6 +230,44 @@ class TvController extends ChangeNotifier {
       _notify();
     }
   }
+
+  Future<void> _pollPairingSession() async {
+    final session = pairingSession;
+    if (session == null || isEnrolled || isRevoked) return;
+    try {
+      final uuid = await _storage.getOrCreateDeviceUuid();
+      final result = await _api.pollPairingSession(
+        deviceUuid: uuid,
+        pairingCode: session.pairingCode,
+        pairingSecret: session.pairingSecret,
+      );
+      if (result.isApproved) {
+        _stopPairingTimers();
+        await _storage.setToken(result.token!);
+        _api.setToken(result.token);
+        pairingSession = null;
+        isEnrolled = true;
+        isRevoked = false;
+        isOnline = true;
+        enrollError = '';
+        _notify();
+        flashHints(const Duration(seconds: 8));
+        resetIdleTimer();
+        _realtime.start();
+        await refreshCurrent('enrolled');
+      }
+    } on TvRevokedException catch (e) {
+      await _handleRevoked(e.message);
+    } on TvApiException catch (e) {
+      if (e.statusCode == 409 || e.statusCode == 410) {
+        await startPairingSession();
+      }
+    } catch (_) {
+      // Retry silently on next poll tick.
+    }
+  }
+
+  Future<bool> enroll() => startPairingSession();
 
   static const Set<String> _silentReasons = {
     'reverb',
@@ -532,6 +598,7 @@ class TvController extends ChangeNotifier {
     _clockTimer?.cancel();
     _deltaTimer?.cancel();
     _reverbDebounceTimer?.cancel();
+    _stopPairingTimers();
     _realtime.dispose();
     _api.dispose();
     super.dispose();

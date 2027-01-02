@@ -64,6 +64,30 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(10)->by($request->user()?->id ?: $request->ip());
         });
 
+        // TV pairing poll: rate-limit strictly PER PAIRING SESSION (not per IP),
+        // because multiple TVs in one branch share the same public NAT IP.
+        RateLimiter::for('tv-pairing-poll', function (Request $request) {
+            $code = strtoupper(trim((string) $request->input('pairing_code', '')));
+            $uuid = trim((string) $request->input('device_uuid', ''));
+            $key = $code !== ''
+                ? 'tv_poll:' . hash('sha256', $code . '|' . $uuid)
+                : 'tv_poll_fallback:' . $request->ip();
+
+            return Limit::perMinute(30)->by($key)->response(function (Request $req, array $headers) {
+                return response()->json([
+                    'message' => 'Terlalu banyak permintaan status aktivasi untuk sesi ini.',
+                    'retry_after' => $headers['Retry-After'] ?? 10,
+                ], 429)->withHeaders($headers);
+            });
+        });
+
+        // TV pairing session create: rate-limit per device_uuid (with IP fallback)
+        RateLimiter::for('tv-pairing-create', function (Request $request) {
+            $uuid = trim((string) $request->input('device_uuid', ''));
+            $key = $uuid !== '' ? 'tv_create:' . hash('sha256', $uuid) : 'tv_create_ip:' . $request->ip();
+            return Limit::perMinute(15)->by($key);
+        });
+
         /* \Dedoc\Scramble\Scramble::extendOpenApi(function (\Dedoc\Scramble\Support\Generator\OpenApi $openApi) {
             $openApi->secure(
                 \Dedoc\Scramble\Support\Generator\SecurityScheme::http('bearer')

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../core/tokens.dart';
 import '../state/tv_controller.dart';
@@ -193,85 +194,137 @@ class _TvShellScreenState extends State<TvShellScreen> {
   }
 
   Widget _buildEnrollView(TvController c, TvPalette p) {
+    final session = c.pairingSession;
+    final mins = c.pairingRemainingSec ~/ 60;
+    final secs = (c.pairingRemainingSec % 60).toString().padLeft(2, '0');
+
     return Container(
       color: p.bgCanvas,
       alignment: Alignment.center,
-      padding: const EdgeInsets.all(32),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 540),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 38, vertical: 42),
-          decoration: BoxDecoration(
-            color: p.bgCard,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: p.border),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: p.badgeBg,
-                  borderRadius: BorderRadius.circular(16),
+      padding: const EdgeInsets.all(24),
+      child: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 34),
+            decoration: BoxDecoration(
+              color: p.bgCard,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 58,
+                  height: 58,
+                  decoration: BoxDecoration(
+                    color: p.badgeBg,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Icon(Icons.tv_rounded, color: p.badgeText, size: 32),
                 ),
-                child: Icon(Icons.tv_rounded, color: p.badgeText, size: 36),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'KASARA TV',
-                style: TextStyle(
-                  color: p.textPrimary,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 2.2,
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (c.isEnrolling || c.isLoading) ...[
-                TvLottieBadge.loading(width: 60, height: 22, color: p.accent),
-                const SizedBox(height: 10),
+                const SizedBox(height: 16),
                 Text(
-                  'Mendaftarkan perangkat TV...',
-                  style: TextStyle(color: p.textSecondary, fontSize: 15),
-                ),
-              ] else ...[
-                Text(
-                  c.enrollError.isNotEmpty
-                      ? c.enrollError
-                      : 'Gagal terhubung ke server untuk pendaftaran TV.',
+                  'AKTIVASI KASARA TV',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Color(0xFFE07A7A),
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 2.0,
                   ),
                 ),
-                const SizedBox(height: 20),
-                FilledButton(
-                  onPressed: () => c.enroll(),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: p.badgeBg,
-                    foregroundColor: p.badgeText,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 28,
-                      vertical: 14,
+                const SizedBox(height: 12),
+                if (c.isEnrolling && session == null) ...[
+                  TvLottieBadge.loading(width: 60, height: 22, color: p.accent),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Menyiapkan kode QR aktivasi...',
+                    style: TextStyle(color: p.textSecondary, fontSize: 15),
+                  ),
+                ] else if (session != null) ...[
+                  Text(
+                    'Scan QR dengan HP, login sebagai super_admin / analist / audit / leader, lalu tekan Hubungkan TV.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: p.textSecondary, fontSize: 13),
+                  ),
+                  const SizedBox(height: 18),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF6F4EF),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: p.borderHero, width: 2),
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                    child: QrImageView(
+                      data: session.activationUrl,
+                      size: 210,
+                      backgroundColor: const Color(0xFFF6F4EF),
                     ),
                   ),
-                  child: const Text(
-                    'COBA LAGI',
+                  const SizedBox(height: 16),
+                  Text(
+                    'KODE AKTIVASI',
                     style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.4,
+                      color: p.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 2.0,
                     ),
                   ),
-                ),
+                  const SizedBox(height: 4),
+                  Text(
+                    session.pairingCode,
+                    style: TextStyle(
+                      color: p.accentBright,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 5.0,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Diperbarui otomatis dalam $mins:$secs',
+                    style: TextStyle(color: p.textMuted, fontSize: 12),
+                  ),
+                ] else ...[
+                  Text(
+                    c.enrollError.isNotEmpty
+                        ? c.enrollError
+                        : 'Gagal membuat kode QR aktivasi TV.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Color(0xFFE07A7A),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton(
+                    onPressed: () => c.startPairingSession(),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: p.badgeBg,
+                      foregroundColor: p.badgeText,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 28,
+                        vertical: 14,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Text(
+                      'COBA LAGI',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -280,10 +333,12 @@ class _TvShellScreenState extends State<TvShellScreen> {
 
   Widget _buildDashboardShell(TvController c, TvPalette p) {
     final screenSize = MediaQuery.sizeOf(context);
-    final safeX = TvSpacing.safeX(screenSize);
-    final safeY = TvSpacing.safeY(screenSize);
-    final gap = TvSpacing.gap(screenSize);
-    final pad = TvSpacing.pad(screenSize);
+    final isCompact =
+        screenSize.width < 900 || screenSize.height > screenSize.width;
+    final safeX = isCompact ? 12.0 : TvSpacing.safeX(screenSize);
+    final safeY = isCompact ? 10.0 : TvSpacing.safeY(screenSize);
+    final gap = isCompact ? 10.0 : TvSpacing.gap(screenSize);
+    final pad = isCompact ? 12.0 : TvSpacing.pad(screenSize);
     final rowGap = TvSpacing.rowGap(screenSize);
 
     final hasDataForCurrentView = c.activeMenu == 'dashboard'
@@ -291,14 +346,76 @@ class _TvShellScreenState extends State<TvShellScreen> {
         : c.currentMenuPayload != null;
     final showInitialLoading = !hasDataForCurrentView && c.isLoading;
 
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: safeX, vertical: safeY),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildTopStatusBar(c, p, screenSize),
-          SizedBox(height: gap),
-          Expanded(
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragEnd: isCompact
+          ? (details) {
+              final v = details.primaryVelocity ?? 0;
+              if (v < -250) {
+                c.nextMenu();
+              } else if (v > 250) {
+                c.prevMenu();
+              }
+            }
+          : null,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: safeX, vertical: safeY),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildTopStatusBar(c, p, screenSize),
+            if (isCompact) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  GestureDetector(
+                    onTap: () => c.nextPeriod(),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.bgCard,
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Text(
+                        'Ganti Periode',
+                        style: TextStyle(
+                          color: p.accentBright,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () => c.toggleTheme(),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.bgCard,
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Icon(
+                        c.isDark ? Icons.wb_sunny_outlined : Icons.nightlight_round,
+                        size: 14,
+                        color: p.accentBright,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            SizedBox(height: gap),
+            Expanded(
             child: showInitialLoading
                 ? Center(
                     child: Column(
@@ -347,11 +464,12 @@ class _TvShellScreenState extends State<TvShellScreen> {
                           ),
                   ),
           ),
-          if (c.showHints) ...[
+          if (c.showHints && !isCompact) ...[
             SizedBox(height: gap * 0.8),
             _buildHintBar(c, p, screenSize),
           ],
         ],
+      ),
       ),
     );
   }

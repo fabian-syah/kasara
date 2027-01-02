@@ -39,9 +39,87 @@ class MainDashboardScreen extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
+        final isCompact = size.width < 900 || size.height > size.width;
         final effGap = gap ?? TvSpacing.gap(size);
         final effPad = pad ?? TvSpacing.pad(size);
         final effRowGap = rowGap ?? TvSpacing.rowGap(size);
+
+        // HP / Tablet responsive vertical scrollable stack (TV 1080p/4K untouched below)
+        if (isCompact) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: 112,
+                  child: TotalOmsetCard(
+                    totalOmset: data?.totalOmset ?? 0,
+                    mainPeriod: mainPeriod,
+                    month: data?.month,
+                    palette: palette,
+                    saleFlashCount: saleFlashCount,
+                    pad: effPad,
+                  ),
+                ),
+                SizedBox(height: effGap),
+                SizedBox(
+                  height: 190,
+                  child: PodiumSection(
+                    podium: data?.podium ?? const [],
+                    palette: palette,
+                    emptyLabel: emptyLabel,
+                    gap: effGap,
+                    pad: effPad,
+                  ),
+                ),
+                SizedBox(height: effGap),
+                SizedBox(
+                  height: 210,
+                  child: HourlyChartCard(
+                    hourly: data?.hourly ?? const [],
+                    chartMode: data?.chartMode ?? 'hourly',
+                    palette: palette,
+                    pad: effPad,
+                    rowGap: effRowGap,
+                  ),
+                ),
+                SizedBox(height: effGap),
+                SizedBox(
+                  height: 220,
+                  child: CategoryDonutCard(
+                    categories: data?.categories ?? const [],
+                    totalUnits: data?.totalUnits ?? 0,
+                    palette: palette,
+                    pad: effPad,
+                    rowGap: effRowGap,
+                  ),
+                ),
+                SizedBox(height: effGap),
+                SizedBox(
+                  height: 250,
+                  child: BestSellerCard(
+                    items: data?.bestSellers ?? const [],
+                    palette: palette,
+                    pad: effPad,
+                    rowGap: effRowGap,
+                  ),
+                ),
+                SizedBox(height: effGap),
+                SizedBox(
+                  height: 540,
+                  child: RankingBoardCard(
+                    ranking: data?.ranking ?? const [],
+                    pageSize: data?.rankingPageSize ?? 20,
+                    palette: palette,
+                    pad: effPad,
+                    rowGap: effRowGap,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
 
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,

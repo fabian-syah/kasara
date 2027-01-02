@@ -2,8 +2,10 @@
 
 return [
     'excluded_keywords' => explode(',', env('KASARA_EXCLUDED_KEYWORDS', 'trial,anu,testing,huft,test')),
-    'tv_enroll_key' => env('TV_ENROLL_KEY', ''),
     'tv_max_devices' => (int) env('TV_MAX_DEVICES', 70),
+    'tv_apk_path' => env('TV_APK_PATH', storage_path('app/tv-apk/kasara-tv.apk')),
+    'tv_pairing_ttl_seconds' => (int) env('TV_PAIRING_TTL_SECONDS', 300),
+    'tv_download_ttl_minutes' => (int) env('TV_DOWNLOAD_TTL_MINUTES', 30),
     'tv_excluded_branch_ids' => array_values(array_filter(
         array_map('intval', explode(',', (string) env('TV_EXCLUDED_BRANCH_IDS', '69'))),
         fn (int $id) => $id > 0

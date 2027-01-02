@@ -37,6 +37,13 @@ const routes = [
         component: () => import('../views/tv/TvDashboard.vue'),
         meta: { title: 'TV Dashboard Kasara' }
     },
+    // TV QR Activation (mobile-first confirmation page)
+    {
+        path: '/tv/activate',
+        name: 'TvActivate',
+        component: () => import('../views/tv/TvActivate.vue'),
+        meta: { title: 'Aktivasi Kasara TV' }
+    },
 
     // Main App Routes (Protected)
     {

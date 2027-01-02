@@ -13,12 +13,30 @@ class TvDashboardController extends Controller
     ) {
     }
 
+    private function touchDeviceHeartbeat(Request $request): void
+    {
+        /** @var \App\Models\TvDevice|null $device */
+        $device = $request->attributes->get('tv_device');
+        if (!$device) {
+            return;
+        }
+        $now = now()->utc();
+        if (!$device->last_seen_at || $device->last_seen_at->utc()->lt($now->copy()->subSeconds(15))) {
+            $wasOnline = $device->isOnline();
+            $device->update([
+                'online_since' => $wasOnline ? ($device->online_since ?? $now) : $now,
+                'last_seen_at' => $now,
+            ]);
+        }
+    }
+
     /**
      * GET /api/tv/dashboard?date=YYYY-MM-DD&period=today|current_month|previous_month
      * Returns main TV dashboard data using sales_omset (strictly reporting_date).
      */
     public function index(Request $request): JsonResponse
     {
+        $this->touchDeviceHeartbeat($request);
         $period = (string) $request->query('period', 'today');
         if (!in_array($period, ['today', 'current_month', 'previous_month'], true)) {
             return response()->json(['message' => 'Parameter period harus today, current_month, atau previous_month.'], 422);
@@ -42,6 +60,7 @@ class TvDashboardController extends Controller
      */
     public function menu(Request $request, string $menu): JsonResponse
     {
+        $this->touchDeviceHeartbeat($request);
         $allowed = ['monthly_omset', 'best_product', 'angkat_barang', 'branch_summary'];
         if (!in_array($menu, $allowed, true)) {
             return response()->json(['message' => 'Menu TV tidak dikenal.'], 404);

@@ -117,22 +117,17 @@ class TvApiService {
     );
   }
 
-  Future<TvEnrollResponse> enroll({
+  Future<TvPairingSession> createPairingSession({
     required String deviceUuid,
-    String? enrollKey,
-    String? name,
     String? appVersion,
   }) async {
-    final uri = Uri.parse('$_baseUrl/tv/enroll');
-    final key = enrollKey ?? TvConfig.tvEnrollKey;
+    final uri = Uri.parse('$_baseUrl/tv/pairing/session');
     final res = await _client
         .post(
           uri,
           headers: await _headers(includeAuth: false),
           body: jsonEncode(<String, dynamic>{
             'device_uuid': deviceUuid,
-            if (key.isNotEmpty) 'enroll_key': key,
-            if (name != null && name.isNotEmpty) 'name': name,
             'platform': 'flutter',
             'app_version': appVersion ?? TvConfig.appVersion,
           }),
@@ -144,11 +139,36 @@ class TvApiService {
       _throwForResponse(res, body);
     }
 
-    final parsed = TvEnrollResponse.fromJson(body);
-    if (parsed.token.isEmpty) {
-      throw const TvApiException('Token perangkat TV tidak diterima dari server.');
+    return TvPairingSession.fromJson(body);
+  }
+
+  Future<TvPairingPollResult> pollPairingSession({
+    required String deviceUuid,
+    required String pairingCode,
+    required String pairingSecret,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/tv/pairing/poll');
+    final res = await _client
+        .post(
+          uri,
+          headers: await _headers(includeAuth: false),
+          body: jsonEncode(<String, dynamic>{
+            'device_uuid': deviceUuid,
+            'pairing_code': pairingCode,
+            'pairing_secret': pairingSecret,
+          }),
+        )
+        .timeout(timeout);
+
+    final body = _decodeJsonObject(res);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      _throwForResponse(res, body);
     }
-    _token = parsed.token;
+
+    final parsed = TvPairingPollResult.fromJson(body);
+    if (parsed.isApproved) {
+      _token = parsed.token;
+    }
     return parsed;
   }
 
@@ -193,6 +213,7 @@ class TvApiService {
           body: jsonEncode(<String, dynamic>{
             'current_page': currentPage,
             'app_version': TvConfig.appVersion,
+            'platform': 'flutter',
           }),
         )
         .timeout(timeout);

@@ -27,11 +27,6 @@ class TvConfig {
     defaultValue: 'https',
   );
 
-  static const String tvEnrollKey = String.fromEnvironment(
-    'TV_ENROLL_KEY',
-    defaultValue: '',
-  );
-
   static const bool enableReverb = bool.fromEnvironment(
     'ENABLE_REVERB',
     defaultValue: true,
