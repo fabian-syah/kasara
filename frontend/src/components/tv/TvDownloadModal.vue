@@ -49,15 +49,20 @@ const downloadDirect = async () => {
   downloading.value = true
   error.value = ''
   try {
-    const res = await api.get('/tv/download', { responseType: 'blob' })
-    const blobUrl = URL.createObjectURL(new Blob([res.data], { type: 'application/vnd.android.package-archive' }))
+    // Reuse a fresh real HTTPS download URL instead of blob: so Android TV
+    // Downloader WebView and low-RAM browsers can download the APK directly.
+    const res = await api.post('/tv/download/short-link')
+    const url = res.data?.url
+    if (!url) {
+      throw new Error('Link unduhan tidak tersedia.')
+    }
     const a = document.createElement('a')
-    a.href = blobUrl
+    a.href = url
+    a.rel = 'noopener'
     a.download = info.value?.filename || 'kasara-tv.apk'
     document.body.appendChild(a)
     a.click()
     a.remove()
-    URL.revokeObjectURL(blobUrl)
   } catch (err) {
     error.value = err?.response?.data?.message || 'Gagal mengunduh APK.'
   } finally {
