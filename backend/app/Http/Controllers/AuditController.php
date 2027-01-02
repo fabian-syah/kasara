@@ -166,7 +166,7 @@ class AuditController extends Controller
             // Guard against unbounded all-time scans (> 93 days) on heavy non-lite requests,
             // which hit PHP max_execution_time (30s) in production.
             if (!$request->boolean('lite')) {
-                $rangeDays = Carbon::parse($startDate)->diffInDays(Carbon::parse($endDate));
+                $rangeDays = \Carbon\Carbon::parse($startDate)->diffInDays(\Carbon\Carbon::parse($endDate));
                 if ($rangeDays > 93) {
                     return response()->json([
                         'code' => 'date_range_too_wide',
