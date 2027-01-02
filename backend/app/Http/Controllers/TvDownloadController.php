@@ -6,6 +6,7 @@ use App\Models\TvDownloadLog;
 use App\Models\TvDownloadToken;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class TvDownloadController extends Controller
@@ -139,6 +140,67 @@ class TvDownloadController extends Controller
             'ip_address' => $request->ip(),
             'user_agent' => substr((string) $request->userAgent(), 0, 500),
             'downloaded_at' => $now,
+        ]);
+
+        return response()->download($path, 'kasara-tv.apk', [
+            'Content-Type' => 'application/vnd.android.package-archive',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+        ]);
+    }
+
+    /**
+     * GET /api/tv/app-version (public, rate-limited; for Flutter TV in-app updater)
+     */
+    public function appVersion(): JsonResponse
+    {
+        $path = $this->apkPath();
+        $exists = is_file($path) && is_readable($path);
+        $sizeBytes = $exists ? (int) filesize($path) : 0;
+        $mtime = $exists ? (int) filemtime($path) : 0;
+
+        $sha256 = null;
+        if ($exists) {
+            $cacheKey = "tv_apk_sha256:{$mtime}:{$sizeBytes}";
+            $sha256 = Cache::remember($cacheKey, now()->addDays(7), fn () => hash_file('sha256', $path));
+        }
+
+        $baseUrl = rtrim((string) config('kasara.tv_download_base_url', 'https://api.stokps.com'), '/');
+        if (str_ends_with($baseUrl, '/api')) {
+            $baseUrl = substr($baseUrl, 0, -4);
+        }
+
+        return response()->json([
+            'available' => $exists,
+            'version_code' => (int) config('kasara.tv_app_version_code', 1),
+            'version_name' => (string) config('kasara.tv_app_version_name', '1.0.0'),
+            'force_update' => (bool) config('kasara.tv_app_force_update', false),
+            'release_notes' => (string) config('kasara.tv_app_release_notes', ''),
+            'size_bytes' => $sizeBytes,
+            'sha256' => $sha256,
+            'download_url' => $exists ? "{$baseUrl}/api/tv/app-apk" : null,
+            'updated_at' => $exists ? date('c', $mtime) : null,
+        ]);
+    }
+
+    /**
+     * GET /api/tv/app-apk (public, rate-limited; direct APK stream for Flutter TV in-app updater)
+     */
+    public function downloadLatestApk(Request $request): BinaryFileResponse|JsonResponse
+    {
+        $path = $this->apkPath();
+        if (!is_file($path) || !is_readable($path)) {
+            return response()->json([
+                'message' => 'File APK Kasara TV belum tersedia di server.',
+            ], 404);
+        }
+
+        TvDownloadLog::create([
+            'user_id' => null,
+            'created_by' => null,
+            'short_code' => 'auto-update',
+            'ip_address' => $request->ip(),
+            'user_agent' => substr((string) $request->userAgent(), 0, 500),
+            'downloaded_at' => now(),
         ]);
 
         return response()->download($path, 'kasara-tv.apk', [

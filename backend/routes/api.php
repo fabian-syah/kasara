@@ -917,6 +917,10 @@ Route::middleware('auth:sanctum')->group(function () {
 // Public TV App Short Link Download (for Android TV Downloader)
 Route::get('/tv/dl/{code}', [\App\Http\Controllers\TvDownloadController::class, 'downloadByCode'])->middleware('throttle:15,1');
 
+// Public TV App Auto-Update Metadata & APK Stream (for in-app Flutter updater)
+Route::get('/tv/app-version', [\App\Http\Controllers\TvDownloadController::class, 'appVersion'])->middleware('throttle:30,1');
+Route::get('/tv/app-apk', [\App\Http\Controllers\TvDownloadController::class, 'downloadLatestApk'])->middleware('throttle:15,1');
+
 // TV QR Pairing (public; poll is rate-limited PER PAIRING SESSION, not per IP)
 Route::post('/tv/pairing/session', [\App\Http\Controllers\TvDeviceController::class, 'createPairingSession'])->middleware('throttle:tv-pairing-create');
 Route::post('/tv/pairing/poll', [\App\Http\Controllers\TvDeviceController::class, 'pollPairingSession'])->middleware('throttle:tv-pairing-poll');

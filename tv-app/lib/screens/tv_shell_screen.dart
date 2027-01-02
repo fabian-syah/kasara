@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../core/tokens.dart';
+import '../services/tv_update_service.dart';
 import '../state/tv_controller.dart';
 import '../widgets/animations/tv_lottie_badge.dart';
+import '../widgets/tv_update_dialog.dart';
 import 'main_dashboard_screen.dart';
 import 'secondary_menu_screen.dart';
 
@@ -24,12 +26,15 @@ class TvShellScreen extends StatefulWidget {
 
 class _TvShellScreenState extends State<TvShellScreen> {
   final FocusNode _focusNode = FocusNode(debugLabel: 'tv_shell_focus');
+  late final TvUpdateService _updateService;
   Timer? _okHoldTimer;
   bool _okHoldTriggered = false;
 
   @override
   void initState() {
     super.initState();
+    _updateService = TvUpdateService()..addListener(_onUpdateChanged);
+    _updateService.startAutoCheck();
     widget.controller.addListener(_onControllerChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focusNode.requestFocus();
@@ -40,9 +45,15 @@ class _TvShellScreenState extends State<TvShellScreen> {
     if (mounted) setState(() {});
   }
 
+  void _onUpdateChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     _okHoldTimer?.cancel();
+    _updateService.removeListener(_onUpdateChanged);
+    _updateService.dispose();
     widget.controller.removeListener(_onControllerChanged);
     _focusNode.dispose();
     super.dispose();
@@ -56,6 +67,9 @@ class _TvShellScreenState extends State<TvShellScreen> {
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (_updateService.shouldShowDialog) {
+      return KeyEventResult.ignored;
+    }
     final c = widget.controller;
     final key = event.logicalKey;
 
@@ -124,12 +138,23 @@ class _TvShellScreenState extends State<TvShellScreen> {
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
         backgroundColor: p.bgCanvas,
-        body: SizedBox.expand(
-          child: c.isRevoked
-              ? _buildRevokedView(p)
-              : (!c.isEnrolled && c.dashboard == null)
-                  ? _buildEnrollView(c, p)
-                  : _buildDashboardShell(c, p),
+        body: Stack(
+          children: [
+            SizedBox.expand(
+              child: c.isRevoked
+                  ? _buildRevokedView(p)
+                  : (!c.isEnrolled && c.dashboard == null)
+                      ? _buildEnrollView(c, p)
+                      : _buildDashboardShell(c, p),
+            ),
+            if (_updateService.shouldShowDialog)
+              Positioned.fill(
+                child: TvUpdateDialog(
+                  service: _updateService,
+                  palette: p,
+                ),
+              ),
+          ],
         ),
       ),
     );
