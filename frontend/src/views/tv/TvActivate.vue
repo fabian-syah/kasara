@@ -162,8 +162,8 @@ onMounted(() => {
         </div>
 
         <div v-else class="rounded-xl border border-[#292622] bg-[#0d0d0c] px-4 py-3 text-sm">
-          <p class="text-[11px] font-bold uppercase tracking-wider text-[#9c968c]">Cabang Akun Anda</p>
-          <p class="mt-0.5 font-bold text-[#ebe8e2]">{{ session.assigned_branch?.name || '—' }}</p>
+          <p class="text-[11px] font-bold uppercase tracking-wider text-[#9c968c]">Lokasi Akun Anda</p>
+          <p class="mt-0.5 font-bold text-[#ebe8e2]">{{ session.assigned_location_label || session.assigned_branch?.name || '—' }}</p>
         </div>
 
         <div v-if="error" class="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-400">

@@ -14,7 +14,6 @@ use Illuminate\Support\Str;
 
 class TvDeviceController extends Controller
 {
-    public const PAIRING_ROLES = ['super_admin', 'analist', 'audit', 'leader'];
     public const CENTRAL_ROLES = ['super_admin', 'analist'];
 
     private const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -142,24 +141,24 @@ class TvDeviceController extends Controller
     }
 
     /**
-     * GET /api/tv/pairing/session/{code} (authenticated Sanctum user with PAIRING_ROLES)
+     * GET /api/tv/pairing/session/{code} (any authenticated Sanctum user)
      * Returns metadata for the mobile /tv/activate confirmation screen.
      */
     public function getPairingSessionInfo(Request $request, string $code): JsonResponse
     {
         $user = $request->user();
-        if (!$user || !method_exists($user, 'hasAnyRole') || !$user->hasAnyRole(self::PAIRING_ROLES)) {
-            return response()->json([
-                'code' => 'tv_role_forbidden',
-                'message' => 'Role Anda tidak berhak menghubungkan TV.',
-            ], 403);
+        if (!$user) {
+            return response()->json(['message' => 'Silakan login terlebih dahulu.'], 401);
         }
 
-        $isCentral = $user->hasAnyRole(self::CENTRAL_ROLES);
-        if (!$isCentral && !$user->branch_id) {
+        $isCentral = method_exists($user, 'hasAnyRole') && $user->hasAnyRole(self::CENTRAL_ROLES);
+        $userBranchId = $user->branch_id ?? null;
+        $userOnlineShopId = $user->online_shop_id ?? null;
+
+        if (!$isCentral && !$userBranchId && !$userOnlineShopId) {
             return response()->json([
-                'code' => 'branch_required',
-                'message' => 'Akun Anda belum memiliki cabang sehingga tidak dapat menghubungkan TV.',
+                'code' => 'location_required',
+                'message' => 'Akun Anda belum memiliki cabang atau toko online sehingga tidak dapat menghubungkan TV.',
             ], 403);
         }
 
@@ -194,9 +193,16 @@ class TvDeviceController extends Controller
         }
 
         $assignedBranch = null;
-        if (!$isCentral && $user->branch_id) {
-            $b = DB::table('branches')->select('id', 'name')->where('id', $user->branch_id)->first();
-            $assignedBranch = $b ? ['id' => $b->id, 'name' => $b->name] : null;
+        $assignedLocationLabel = null;
+        if (!$isCentral) {
+            if ($userBranchId) {
+                $b = DB::table('branches')->select('id', 'name')->where('id', $userBranchId)->first();
+                $assignedBranch = $b ? ['id' => $b->id, 'name' => $b->name] : null;
+                $assignedLocationLabel = $b?->name;
+            } elseif ($userOnlineShopId) {
+                $s = DB::table('online_shops')->select('id', 'name')->where('id', $userOnlineShopId)->first();
+                $assignedLocationLabel = $s?->name;
+            }
         }
 
         $branches = $isCentral
@@ -213,30 +219,31 @@ class TvDeviceController extends Controller
             'expires_at' => $session->expires_at?->setTimezone('Asia/Jakarta')->toIso8601String(),
             'can_choose_branch' => $isCentral,
             'assigned_branch' => $assignedBranch,
+            'assigned_location_label' => $assignedLocationLabel,
             'branches' => $branches,
         ]);
     }
 
     /**
-     * POST /api/tv/pairing/approve (authenticated Sanctum user with PAIRING_ROLES)
-     * Approves a pairing QR session. Branch is derived strictly from the user's role/account
-     * on the backend (client branch_id is only allowed for central roles).
+     * POST /api/tv/pairing/approve (any authenticated Sanctum user)
+     * Approves a pairing QR session. Branch/location is derived strictly from the user's role/account
+     * on the backend (client branch_id is only allowed for super_admin / analist).
      */
     public function approvePairingSession(Request $request): JsonResponse
     {
         $user = $request->user();
-        if (!$user || !method_exists($user, 'hasAnyRole') || !$user->hasAnyRole(self::PAIRING_ROLES)) {
-            return response()->json([
-                'code' => 'tv_role_forbidden',
-                'message' => 'Role Anda tidak berhak menghubungkan TV.',
-            ], 403);
+        if (!$user) {
+            return response()->json(['message' => 'Silakan login terlebih dahulu.'], 401);
         }
 
-        $isCentral = $user->hasAnyRole(self::CENTRAL_ROLES);
-        if (!$isCentral && !$user->branch_id) {
+        $isCentral = method_exists($user, 'hasAnyRole') && $user->hasAnyRole(self::CENTRAL_ROLES);
+        $userBranchId = $user->branch_id ?? null;
+        $userOnlineShopId = $user->online_shop_id ?? null;
+
+        if (!$isCentral && !$userBranchId && !$userOnlineShopId) {
             return response()->json([
-                'code' => 'branch_required',
-                'message' => 'Akun Anda belum memiliki cabang sehingga tidak dapat menghubungkan TV.',
+                'code' => 'location_required',
+                'message' => 'Akun Anda belum memiliki cabang atau toko online sehingga tidak dapat menghubungkan TV.',
             ], 403);
         }
 
@@ -245,24 +252,29 @@ class TvDeviceController extends Controller
             'branch_id' => 'nullable|integer|exists:branches,id',
         ]);
 
-        // Enforce branch scoping strictly by role
+        // Enforce branch/location scoping strictly by role
+        $autoNameLabel = null;
         if (!$isCentral) {
-            if (array_key_exists('branch_id', $validated)
-                && $validated['branch_id'] !== null
-                && (int) $validated['branch_id'] !== (int) $user->branch_id) {
-                return response()->json([
-                    'code' => 'branch_mismatch',
-                    'message' => 'Anda hanya dapat menghubungkan TV ke cabang akun Anda sendiri.',
-                ], 403);
+            if (array_key_exists('branch_id', $validated) && $validated['branch_id'] !== null) {
+                if (!$userBranchId || (int) $validated['branch_id'] !== (int) $userBranchId) {
+                    return response()->json([
+                        'code' => 'branch_mismatch',
+                        'message' => 'Anda hanya dapat menghubungkan TV ke cabang atau toko akun Anda sendiri.',
+                    ], 403);
+                }
             }
-            $branchId = (int) $user->branch_id;
+            $branchId = $userBranchId ? (int) $userBranchId : null;
+            if (!$branchId && $userOnlineShopId) {
+                $shop = DB::table('online_shops')->select('id', 'name')->where('id', $userOnlineShopId)->first();
+                $autoNameLabel = $shop?->name;
+            }
         } else {
             $branchId = isset($validated['branch_id']) ? (int) $validated['branch_id'] : null;
         }
 
         $normalizedCode = strtoupper(trim($validated['pairing_code']));
 
-        return DB::transaction(function () use ($normalizedCode, $branchId, $user) {
+        return DB::transaction(function () use ($normalizedCode, $branchId, $autoNameLabel, $user) {
             /** @var TvPairingSession|null $session */
             $session = TvPairingSession::where('pairing_code', $normalizedCode)
                 ->lockForUpdate()
@@ -314,12 +326,13 @@ class TvDeviceController extends Controller
             $branch = $branchId !== null
                 ? DB::table('branches')->select('id', 'name')->where('id', $branchId)->first()
                 : null;
+            $labelForName = $branch?->name ?? $autoNameLabel;
             $platform = TvDevice::normalizePlatform($session->platform, true);
             $plainToken = 'tv_' . Str::random(48);
             $now = now();
 
             if ($existing) {
-                $name = $existing->name ?: TvDevice::nextAutoName($branch?->id, $branch?->name);
+                $name = $existing->name ?: TvDevice::nextAutoName($branch?->id, $labelForName);
                 $existing->update([
                     'name' => $name,
                     'branch_id' => $branch?->id,
@@ -333,7 +346,7 @@ class TvDeviceController extends Controller
                 ]);
                 $device = $existing;
             } else {
-                $autoName = TvDevice::nextAutoName($branch?->id, $branch?->name);
+                $autoName = TvDevice::nextAutoName($branch?->id, $labelForName);
                 $device = TvDevice::create([
                     'device_uuid' => $session->device_uuid,
                     'name' => $autoName,

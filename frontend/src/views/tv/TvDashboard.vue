@@ -589,7 +589,7 @@ onUnmounted(() => {
 
       <template v-else-if="pairingQrDataUrl">
         <p class="mt-2 text-xs sm:text-sm opacity-75">
-          Scan QR dengan HP, login sebagai <strong>super_admin / analist / audit / leader</strong>, lalu tekan <strong>Hubungkan TV</strong>.
+          Scan QR dengan HP, login, lalu tekan Hubungkan TV.
         </p>
         <div class="mx-auto mt-5 inline-block rounded-2xl border-2 border-[#6b532b] bg-[#f6f4ef] p-3 shadow-lg">
           <img :src="pairingQrDataUrl" alt="QR Aktivasi Kasara TV" class="h-52 w-52 sm:h-64 sm:w-64" />

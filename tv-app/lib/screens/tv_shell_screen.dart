@@ -245,7 +245,7 @@ class _TvShellScreenState extends State<TvShellScreen> {
                   ),
                 ] else if (session != null) ...[
                   Text(
-                    'Scan QR dengan HP, login sebagai super_admin / analist / audit / leader, lalu tekan Hubungkan TV.',
+                    'Scan QR dengan HP, login, lalu tekan Hubungkan TV.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: p.textSecondary, fontSize: 13),
                   ),

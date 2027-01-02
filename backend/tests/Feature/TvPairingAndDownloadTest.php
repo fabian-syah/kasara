@@ -28,10 +28,18 @@ class TvPairingAndDownloadTest extends TestCase
         Schema::dropIfExists('tv_download_tokens');
         Schema::dropIfExists('tv_pairing_sessions');
         Schema::dropIfExists('tv_devices');
+        Schema::dropIfExists('online_shops');
         Schema::dropIfExists('branches');
         Schema::dropIfExists('users');
 
         Schema::create('branches', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->boolean('is_active')->default(true);
+            $table->timestamps();
+        });
+
+        Schema::create('online_shops', function (Blueprint $table) {
             $table->id();
             $table->string('name');
             $table->boolean('is_active')->default(true);
@@ -43,6 +51,7 @@ class TvPairingAndDownloadTest extends TestCase
             $table->string('name')->nullable();
             $table->string('full_name')->nullable();
             $table->unsignedBigInteger('branch_id')->nullable();
+            $table->unsignedBigInteger('online_shop_id')->nullable();
             $table->timestamps();
         });
 
@@ -103,13 +112,14 @@ class TvPairingAndDownloadTest extends TestCase
         });
     }
 
-    private function makeUserStub(int $id, array $roles, ?int $branchId = null): object
+    private function makeUserStub(int $id, array $roles, ?int $branchId = null, ?int $onlineShopId = null): object
     {
-        return new class($id, $roles, $branchId) {
+        return new class($id, $roles, $branchId, $onlineShopId) {
             public function __construct(
                 public int $id,
                 private array $roles,
                 public ?int $branch_id,
+                public ?int $online_shop_id,
             ) {
             }
 
@@ -184,11 +194,14 @@ class TvPairingAndDownloadTest extends TestCase
         $this->assertSame(1, TvDevice::count());
     }
 
-    public function test_expired_qr_spoofed_branch_non_central_without_branch_and_role_checks(): void
+    public function test_expired_qr_spoofed_branch_non_central_without_location_and_all_roles_allowed(): void
     {
         DB::table('branches')->insert([
             ['id' => 1, 'name' => 'BATAM', 'is_active' => true],
             ['id' => 2, 'name' => 'MEDAN', 'is_active' => true],
+        ]);
+        DB::table('online_shops')->insert([
+            ['id' => 10, 'name' => 'SHOPEE OFFICIAL', 'is_active' => true],
         ]);
         $controller = new TvDeviceController();
 
@@ -197,39 +210,56 @@ class TvPairingAndDownloadTest extends TestCase
             'platform' => 'flutter',
         ]))->getData(true);
 
-        // Spoofed branch_id by branch leader -> 403 branch_mismatch
+        // Spoofed branch_id by branch leader/sales -> 403 branch_mismatch
         $spoofReq = Request::create('/api/tv/pairing/approve', 'POST', [
             'pairing_code' => $session['pairing_code'],
             'branch_id' => 2,
         ]);
-        $spoofReq->setUserResolver(fn () => $this->makeUserStub(11, ['leader'], 1));
+        $spoofReq->setUserResolver(fn () => $this->makeUserStub(11, ['sales'], 1));
         $spoofResp = $controller->approvePairingSession($spoofReq);
         $this->assertSame(403, $spoofResp->getStatusCode());
         $this->assertSame('branch_mismatch', $spoofResp->getData(true)['code']);
 
-        // Non-central user without branch -> 403 branch_required
-        $noBranchReq = Request::create('/api/tv/pairing/approve', 'POST', [
+        // Non-central user without branch or online_shop -> 403 location_required
+        $noLocReq = Request::create('/api/tv/pairing/approve', 'POST', [
             'pairing_code' => $session['pairing_code'],
         ]);
-        $noBranchReq->setUserResolver(fn () => $this->makeUserStub(12, ['audit'], null));
-        $noBranchResp = $controller->approvePairingSession($noBranchReq);
-        $this->assertSame(403, $noBranchResp->getStatusCode());
-        $this->assertSame('branch_required', $noBranchResp->getData(true)['code']);
+        $noLocReq->setUserResolver(fn () => $this->makeUserStub(12, ['audit'], null, null));
+        $noLocResp = $controller->approvePairingSession($noLocReq);
+        $this->assertSame(403, $noLocResp->getStatusCode());
+        $this->assertSame('location_required', $noLocResp->getData(true)['code']);
 
-        // Forbidden role (sales) -> 403 tv_role_forbidden
+        // Sales role WITH branch_id is allowed and automatically assigned to its branch
         $salesReq = Request::create('/api/tv/pairing/approve', 'POST', [
             'pairing_code' => $session['pairing_code'],
         ]);
         $salesReq->setUserResolver(fn () => $this->makeUserStub(13, ['sales'], 1));
         $salesResp = $controller->approvePairingSession($salesReq);
-        $this->assertSame(403, $salesResp->getStatusCode());
-        $this->assertSame('tv_role_forbidden', $salesResp->getData(true)['code']);
+        $this->assertSame(200, $salesResp->getStatusCode());
+        $this->assertSame(1, $salesResp->getData(true)['device']['branch']['id']);
+
+        // toko_online role WITH online_shop_id is allowed and auto-named with shop name
+        $shopSession = $controller->createPairingSession(Request::create('/api/tv/pairing/session', 'POST', [
+            'device_uuid' => 'uuid-tv-shop',
+            'platform' => 'web',
+        ]))->getData(true);
+        $shopReq = Request::create('/api/tv/pairing/approve', 'POST', [
+            'pairing_code' => $shopSession['pairing_code'],
+        ]);
+        $shopReq->setUserResolver(fn () => $this->makeUserStub(15, ['toko_online'], null, 10));
+        $shopResp = $controller->approvePairingSession($shopReq);
+        $this->assertSame(200, $shopResp->getStatusCode());
+        $this->assertStringStartsWith('TV SHOPEE OFFICIAL ', $shopResp->getData(true)['device']['name']);
 
         // Expired QR -> 410 pairing_expired
-        TvPairingSession::where('pairing_code', $session['pairing_code'])
+        $expSession = $controller->createPairingSession(Request::create('/api/tv/pairing/session', 'POST', [
+            'device_uuid' => 'uuid-tv-exp',
+            'platform' => 'flutter',
+        ]))->getData(true);
+        TvPairingSession::where('pairing_code', $expSession['pairing_code'])
             ->update(['expires_at' => now()->subMinute()]);
         $expiredReq = Request::create('/api/tv/pairing/approve', 'POST', [
-            'pairing_code' => $session['pairing_code'],
+            'pairing_code' => $expSession['pairing_code'],
         ]);
         $expiredReq->setUserResolver(fn () => $this->makeUserStub(14, ['super_admin'], null));
         $expiredResp = $controller->approvePairingSession($expiredReq);
