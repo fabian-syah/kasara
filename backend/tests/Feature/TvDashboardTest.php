@@ -161,6 +161,9 @@ class TvDashboardTest extends TestCase
             'token_hash' => hash('sha256', $token),
             'is_revoked' => false,
             'paired_at' => now(),
+            // Keep baseline and scaled measurements under identical steady-state
+            // conditions so touchDeviceHeartbeat() does not add 1 extra UPDATE only on baseline.
+            'last_seen_at' => now(),
         ]);
 
         // Seed 5 branches + summary rows
@@ -657,44 +660,86 @@ class TvDashboardTest extends TestCase
         $this->assertSame(5, (int) $hourCrossMonth);
     }
 
-    public function test_tv_auto_enroll_enforces_key_revocation_and_max_devices(): void
+    public function test_tv_qr_pairing_enforces_secret_revocation_and_max_devices(): void
     {
         $this->createMinimalTvSchema();
-        config()->set('kasara.tv_enroll_key', 'secret-enroll-key-123');
+        if (!Schema::hasTable('tv_pairing_sessions')) {
+            Schema::create('tv_pairing_sessions', function (Blueprint $table) {
+                $table->id();
+                $table->string('device_uuid', 64)->index();
+                $table->string('platform', 20)->default('flutter');
+                $table->string('app_version', 32)->nullable();
+                $table->string('pairing_code', 12)->unique();
+                $table->string('pairing_secret_hash', 64);
+                $table->timestamp('expires_at')->index();
+                $table->timestamp('approved_at')->nullable();
+                $table->unsignedBigInteger('approved_by')->nullable();
+                $table->unsignedBigInteger('assigned_branch_id')->nullable();
+                $table->text('pending_token_encrypted')->nullable();
+                $table->timestamp('consumed_at')->nullable();
+                $table->timestamps();
+            });
+        }
         config()->set('kasara.tv_max_devices', 1);
 
-        // 1. Wrong enroll key -> 403
-        $this->postJson('/api/tv/enroll', [
-            'device_uuid' => 'dev-uuid-1',
-            'enroll_key' => 'wrong-key',
-            'platform' => 'flutter',
-        ])->assertStatus(403);
+        $controller = new \App\Http\Controllers\TvDeviceController();
 
-        // 2. Valid enroll key -> 200 with read-only token
-        $res = $this->postJson('/api/tv/enroll', [
+        // 1. Create pairing session for dev-uuid-1
+        $s1Resp = $controller->createPairingSession(\Illuminate\Http\Request::create('/api/tv/pairing/session', 'POST', [
             'device_uuid' => 'dev-uuid-1',
-            'enroll_key' => 'secret-enroll-key-123',
             'platform' => 'flutter',
             'app_version' => '1.0.0',
-        ])->assertOk()->assertJsonStructure(['device_id', 'token', 'heartbeat_interval_seconds']);
+        ]));
+        $this->assertSame(201, $s1Resp->getStatusCode());
+        $s1 = $s1Resp->getData(true);
 
-        $token = $res->json('token');
+        // 2. Wrong pairing secret -> 403
+        $wrongPoll = $controller->pollPairingSession(\Illuminate\Http\Request::create('/api/tv/pairing/poll', 'POST', [
+            'device_uuid' => 'dev-uuid-1',
+            'pairing_code' => $s1['pairing_code'],
+            'pairing_secret' => 'wrong-secret',
+        ]));
+        $this->assertSame(403, $wrongPoll->getStatusCode());
+
+        // 3. Approve by super_admin -> 200, then poll receives read-only tv_ token
+        $admin = new class {
+            public int $id = 1;
+            public ?int $branch_id = null;
+            public function hasAnyRole($roles): bool { return in_array('super_admin', (array) $roles, true); }
+        };
+        $approve1 = \Illuminate\Http\Request::create('/api/tv/pairing/approve', 'POST', [
+            'pairing_code' => $s1['pairing_code'],
+        ]);
+        $approve1->setUserResolver(fn () => $admin);
+        $this->assertSame(200, $controller->approvePairingSession($approve1)->getStatusCode());
+
+        $poll1 = $controller->pollPairingSession(\Illuminate\Http\Request::create('/api/tv/pairing/poll', 'POST', [
+            'device_uuid' => 'dev-uuid-1',
+            'pairing_code' => $s1['pairing_code'],
+            'pairing_secret' => $s1['pairing_secret'],
+        ]));
+        $this->assertSame(200, $poll1->getStatusCode());
+        $token = $poll1->getData(true)['token'] ?? '';
         $this->assertStringStartsWith('tv_', $token);
 
-        // 3. Second distinct device hits TV_MAX_DEVICES=1 -> 429
-        $this->postJson('/api/tv/enroll', [
+        // 4. Second distinct device hits TV_MAX_DEVICES=1 -> 429
+        $s2 = $controller->createPairingSession(\Illuminate\Http\Request::create('/api/tv/pairing/session', 'POST', [
             'device_uuid' => 'dev-uuid-2',
-            'enroll_key' => 'secret-enroll-key-123',
             'platform' => 'flutter',
-        ])->assertStatus(429);
+        ]))->getData(true);
+        $approve2 = \Illuminate\Http\Request::create('/api/tv/pairing/approve', 'POST', [
+            'pairing_code' => $s2['pairing_code'],
+        ]);
+        $approve2->setUserResolver(fn () => $admin);
+        $this->assertSame(429, $controller->approvePairingSession($approve2)->getStatusCode());
 
-        // 4. Revoked device CANNOT re-enroll -> 403
+        // 5. Revoked device CANNOT create a new pairing session -> 403
         TvDevice::where('device_uuid', 'dev-uuid-1')->update(['is_revoked' => true, 'token_hash' => null]);
-        $this->postJson('/api/tv/enroll', [
+        $revokedResp = $controller->createPairingSession(\Illuminate\Http\Request::create('/api/tv/pairing/session', 'POST', [
             'device_uuid' => 'dev-uuid-1',
-            'enroll_key' => 'secret-enroll-key-123',
             'platform' => 'flutter',
-        ])->assertStatus(403);
+        ]));
+        $this->assertSame(403, $revokedResp->getStatusCode());
     }
 
     public function test_excluded_branch_ids_from_env_are_consistently_excluded_everywhere(): void

@@ -20,8 +20,8 @@ class TvDashboardController extends Controller
         if (!$device) {
             return;
         }
-        $now = now()->utc();
-        if (!$device->last_seen_at || $device->last_seen_at->utc()->lt($now->copy()->subSeconds(15))) {
+        $now = now();
+        if (!$device->last_seen_at || $device->last_seen_at->lt($now->copy()->subSeconds(15))) {
             $wasOnline = $device->isOnline();
             $device->update([
                 'online_since' => $wasOnline ? ($device->online_since ?? $now) : $now,

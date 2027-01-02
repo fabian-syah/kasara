@@ -54,7 +54,7 @@ class TvDevice extends Model
             return false;
         }
 
-        return $this->last_seen_at->utc()->greaterThanOrEqualTo(now()->utc()->subSeconds(self::HEARTBEAT_TIMEOUT_SECONDS));
+        return $this->last_seen_at->greaterThanOrEqualTo(now()->subSeconds(self::HEARTBEAT_TIMEOUT_SECONDS));
     }
 
     public static function normalizePlatform(?string $platform, bool $hasPairedUser = false): string

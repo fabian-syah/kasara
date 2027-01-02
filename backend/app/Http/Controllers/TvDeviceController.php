@@ -113,7 +113,7 @@ class TvDeviceController extends Controller
         $ttl = max(60, (int) config('kasara.tv_pairing_ttl_seconds', 300));
         $pairingCode = $this->generatePairingCode();
         $pairingSecret = Str::random(48);
-        $expiresAt = now()->utc()->addSeconds($ttl);
+        $expiresAt = now()->addSeconds($ttl);
 
         TvPairingSession::create([
             'device_uuid' => $uuid,
@@ -314,7 +314,7 @@ class TvDeviceController extends Controller
             $branch = $branchId !== null ? Branch::select('id', 'name')->find($branchId) : null;
             $platform = TvDevice::normalizePlatform($session->platform, true);
             $plainToken = 'tv_' . Str::random(48);
-            $now = now()->utc();
+            $now = now();
 
             if ($existing) {
                 $name = $existing->name ?: TvDevice::nextAutoName($branch?->id, $branch?->name);
@@ -429,12 +429,12 @@ class TvDeviceController extends Controller
 
             $plainToken = Crypt::decryptString($session->pending_token_encrypted);
 
+            $now = now();
             $session->update([
-                'consumed_at' => now()->utc(),
+                'consumed_at' => $now,
                 'pending_token_encrypted' => null,
             ]);
 
-            $now = now()->utc();
             $device->update([
                 'online_since' => $now,
                 'last_seen_at' => $now,
@@ -477,7 +477,7 @@ class TvDeviceController extends Controller
         ]);
 
         $wasOnline = $device->isOnline();
-        $now = now()->utc();
+        $now = now();
 
         $device->update([
             'online_since' => $wasOnline ? ($device->online_since ?? $now) : $now,

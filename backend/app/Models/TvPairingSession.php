@@ -44,7 +44,7 @@ class TvPairingSession extends Model
 
     public function isExpired(): bool
     {
-        return $this->expires_at === null || $this->expires_at->utc()->isPast();
+        return $this->expires_at === null || $this->expires_at->isPast();
     }
 
     public function isConsumed(): bool

@@ -53,7 +53,7 @@ class TvDownloadController extends Controller
             'short_code' => null,
             'ip_address' => $request->ip(),
             'user_agent' => substr((string) $request->userAgent(), 0, 500),
-            'downloaded_at' => now()->utc(),
+            'downloaded_at' => now(),
         ]);
 
         return response()->download($path, 'kasara-tv.apk', [
@@ -77,7 +77,7 @@ class TvDownloadController extends Controller
 
         $ttlMinutes = max(1, (int) config('kasara.tv_download_ttl_minutes', 30));
         $code = $this->generateShortCode(6);
-        $expiresAt = now()->utc()->addMinutes($ttlMinutes);
+        $expiresAt = now()->addMinutes($ttlMinutes);
 
         TvDownloadToken::create([
             'code' => $code,
@@ -125,7 +125,7 @@ class TvDownloadController extends Controller
             ], 404);
         }
 
-        $now = now()->utc();
+        $now = now();
         $token->increment('download_count');
         $token->update(['last_downloaded_at' => $now]);
 

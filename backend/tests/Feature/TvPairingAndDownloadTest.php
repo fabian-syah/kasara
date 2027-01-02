@@ -227,7 +227,7 @@ class TvPairingAndDownloadTest extends TestCase
 
         // Expired QR -> 410 pairing_expired
         TvPairingSession::where('pairing_code', $session['pairing_code'])
-            ->update(['expires_at' => now()->utc()->subMinute()]);
+            ->update(['expires_at' => now()->subMinute()]);
         $expiredReq = Request::create('/api/tv/pairing/approve', 'POST', [
             'pairing_code' => $session['pairing_code'],
         ]);
@@ -312,7 +312,7 @@ class TvPairingAndDownloadTest extends TestCase
         TvDownloadToken::create([
             'code' => 'exp123',
             'created_by' => 1,
-            'expires_at' => now()->utc()->subMinute(),
+            'expires_at' => now()->subMinute(),
         ]);
         $expResp = $dl->downloadByCode(Request::create('/api/tv/dl/exp123', 'GET'), 'exp123');
         $this->assertSame(410, $expResp->getStatusCode());
