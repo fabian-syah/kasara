@@ -271,5 +271,52 @@ void main() {
       expect(controller.displayPeriodTitle, contains('Hari Ini'));
       expect(controller.displayPeriodTitle, contains('28 Desember 2026'));
     });
+
+    test('403 tv_reauth_required wipes token & cache, does not revoke, returns to QR screen', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final secure = _InMemorySecureStorage();
+      final storage = TvStorage(secureStorage: secure, prefs: prefs);
+
+      await storage.setToken('tv_legacy_token');
+      await storage.saveCacheJson(
+        'dashboard_today',
+        _sampleDashboardJson(businessDate: '2026-12-28'),
+      );
+
+      final client = MockClient((request) async {
+        if (request.url.path.endsWith('/tv/dashboard')) {
+          return http.Response(
+            jsonEncode({'code': 'tv_reauth_required', 'message': 'Aktivasi lama tidak lagi berlaku.'}),
+            403,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'pairing_code': 'ABCD2345',
+            'pairing_secret': 'secret-123',
+            'activation_url': 'https://stokps.com/tv/activate?code=ABCD2345',
+            'expires_at': DateTime.now().add(const Duration(minutes: 5)).toIso8601String(),
+            'poll_interval_seconds': 60,
+          }),
+          201,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final api = TvApiService(client: client, baseUrl: 'https://example.test/api');
+      final controller = TvController(storage: storage, api: api);
+      addTearDown(controller.dispose);
+
+      controller.isEnrolled = true;
+      await controller.fetchDashboard('today');
+
+      expect(await storage.getToken(), isNull);
+      expect(await storage.loadCacheJson('dashboard_today'), isNull);
+      expect(controller.isRevoked, isFalse);
+      expect(controller.isEnrolled, isFalse);
+      expect(controller.pairingSession?.pairingCode, equals('ABCD2345'));
+    });
   });
 }

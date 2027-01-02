@@ -124,7 +124,7 @@ class TvDeviceController extends Controller
             'expires_at' => $expiresAt,
         ]);
 
-        $frontendBase = rtrim((string) config('app.frontend_url', config('app.url', '')), '/');
+        $frontendBase = rtrim((string) config('kasara.tv_frontend_url', 'https://stokps.com'), '/');
         if (str_ends_with($frontendBase, '/api')) {
             $frontendBase = substr($frontendBase, 0, -4);
         }

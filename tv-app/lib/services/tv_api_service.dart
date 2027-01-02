@@ -26,6 +26,12 @@ class TvRevokedException extends TvApiException {
       : super(statusCode: 403, code: 'tv_revoked');
 }
 
+/// Thrown when HTTP 403 + `code == 'tv_reauth_required'` (legacy token not created via QR).
+class TvReauthRequiredException extends TvApiException {
+  const TvReauthRequiredException(super.message)
+      : super(statusCode: 403, code: 'tv_reauth_required');
+}
+
 class TvApiService {
   TvApiService({
     http.Client? client,
@@ -108,6 +114,10 @@ class TvApiService {
     // Strictly throw TvRevokedException ONLY for HTTP 403 + code == 'tv_revoked'.
     if (res.statusCode == 403 && code == 'tv_revoked') {
       throw TvRevokedException(message);
+    }
+    // Legacy non-QR token must return to QR activation screen.
+    if (res.statusCode == 403 && code == 'tv_reauth_required') {
+      throw TvReauthRequiredException(message);
     }
 
     throw TvApiException(

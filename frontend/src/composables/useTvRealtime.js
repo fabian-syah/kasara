@@ -94,6 +94,10 @@ export function isTvRevokedError(err) {
   return err?.response?.status === 403 && err?.response?.data?.code === 'tv_revoked'
 }
 
+export function isTvReauthRequiredError(err) {
+  return err?.response?.status === 403 && err?.response?.data?.code === 'tv_reauth_required'
+}
+
 export function createTvClient() {
   const baseURL = import.meta.env.VITE_API_BASE_URL || '/api'
   const instance = axios.create({ baseURL, timeout: 15000 })
@@ -145,6 +149,10 @@ export function useTvRealtime({ onUpdate, getCurrentPage }) {
     } catch (err) {
       if (isTvRevokedError(err)) {
         onUpdate?.('tv_revoked')
+        return
+      }
+      if (isTvReauthRequiredError(err)) {
+        onUpdate?.('tv_reauth_required')
         return
       }
       console.warn('[TV heartbeat failed]', err?.response?.status, err?.response?.data?.message || err?.message)

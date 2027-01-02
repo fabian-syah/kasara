@@ -21,6 +21,7 @@ import {
   loadTvCache,
   clearAllTvCache,
   isTvRevokedError,
+  isTvReauthRequiredError,
   createTvClient,
 } from '../../composables/useTvRealtime'
 
@@ -291,6 +292,18 @@ const handleRevokedState = (message) => {
   enrollError.value = message || 'Akses dicabut. Hubungi super_admin untuk membuka blokir.'
 }
 
+const handleReauthRequired = async () => {
+  realtime.stop()
+  setTvToken('')
+  clearAllTvCache()
+  dashboard.value = null
+  menuCache.value = {}
+  enrolled.value = false
+  tvRevoked.value = false
+  enrollError.value = ''
+  await startPairingSession()
+}
+
 const hasSamePayload = (a, b) => {
   if (!a || !b) return false
   try {
@@ -337,6 +350,10 @@ const fetchDashboard = async (client, periodKey = mainPeriod.value, { silent = f
       handleRevokedState(err?.response?.data?.message)
       return
     }
+    if (isTvReauthRequiredError(err)) {
+      await handleReauthRequired()
+      return
+    }
     realtime.isOnline.value = false
   } finally {
     if (showLoading) loading.value = false
@@ -366,6 +383,10 @@ const fetchSecondaryMenu = async (client, menuKey, periodKey, { silent = false }
       handleRevokedState(err?.response?.data?.message)
       return
     }
+    if (isTvReauthRequiredError(err)) {
+      await handleReauthRequired()
+      return
+    }
     realtime.isOnline.value = false
   } finally {
     if (showLoading) loading.value = false
@@ -378,6 +399,10 @@ const refreshCurrent = async (reason) => {
   if (!enrolled.value) return
   if (reason === 'tv_revoked') {
     handleRevokedState()
+    return
+  }
+  if (reason === 'tv_reauth_required') {
+    await handleReauthRequired()
     return
   }
   const silent = SILENT_REASONS.has(reason)

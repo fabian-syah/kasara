@@ -318,4 +318,39 @@ class TvPairingAndDownloadTest extends TestCase
         $this->assertSame(410, $expResp->getStatusCode());
         $this->assertSame(0, TvDownloadLog::count());
     }
+
+    public function test_legacy_token_without_paired_by_requires_qr_reauth_and_activation_url_uses_env(): void
+    {
+        config()->set('kasara.tv_frontend_url', 'https://stokps.com');
+        $controller = new TvDeviceController();
+
+        // Activation URL strictly uses FRONTEND_URL config, NOT the request host
+        $sessionResp = $controller->createPairingSession(Request::create('https://evil.example.com/api/tv/pairing/session', 'POST', [
+            'device_uuid' => 'uuid-url-test',
+            'platform' => 'flutter',
+        ]));
+        $this->assertSame(201, $sessionResp->getStatusCode());
+        $activationUrl = $sessionResp->getData(true)['activation_url'];
+        $this->assertStringStartsWith('https://stokps.com/tv/activate?code=', $activationUrl);
+        $this->assertStringNotContainsString('evil.example.com', $activationUrl);
+
+        // Legacy TV device with paired_by = null must be rejected with 403 tv_reauth_required
+        $legacyToken = 'tv_legacy_enroll_key_token';
+        TvDevice::create([
+            'device_uuid' => 'uuid-legacy',
+            'name' => 'TV Legacy',
+            'token_hash' => hash('sha256', $legacyToken),
+            'is_revoked' => false,
+            'paired_by' => null,
+            'platform' => 'flutter',
+        ]);
+
+        $middleware = new \App\Http\Middleware\AuthenticateTvDevice();
+        $req = Request::create('/api/tv/dashboard', 'GET');
+        $req->headers->set('Authorization', "Bearer {$legacyToken}");
+
+        $resp = $middleware->handle($req, fn () => response()->json(['ok' => true]));
+        $this->assertSame(403, $resp->getStatusCode());
+        $this->assertSame('tv_reauth_required', $resp->getData(true)['code']);
+    }
 }

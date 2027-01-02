@@ -12,6 +12,7 @@ class TvRealtimeService {
     required this.onUpdate,
     required this.onConnectionChanged,
     required this.onRevoked,
+    this.onReauthRequired,
     required this.getCurrentPage,
   });
 
@@ -22,6 +23,7 @@ class TvRealtimeService {
   final void Function({required bool wsConnected, bool? isOnline})
       onConnectionChanged;
   final void Function(String message) onRevoked;
+  final void Function(String message)? onReauthRequired;
   final String Function() getCurrentPage;
 
   WebSocket? _socket;
@@ -159,6 +161,9 @@ class TvRealtimeService {
     } on TvRevokedException catch (e) {
       stop();
       onRevoked(e.message);
+    } on TvReauthRequiredException catch (e) {
+      stop();
+      onReauthRequired?.call(e.message);
     } catch (_) {
       // Backup 60s polling continues even if Reverb auth temporarily fails.
     }
@@ -171,6 +176,9 @@ class TvRealtimeService {
     } on TvRevokedException catch (e) {
       stop();
       onRevoked(e.message);
+    } on TvReauthRequiredException catch (e) {
+      stop();
+      onReauthRequired?.call(e.message);
     } catch (e) {
       debugPrint('[TV heartbeat failed] $e');
       onConnectionChanged(wsConnected: _wsConnected, isOnline: false);

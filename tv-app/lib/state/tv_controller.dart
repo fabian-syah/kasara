@@ -27,6 +27,7 @@ class TvController extends ChangeNotifier {
       onUpdate: _handleRealtimeUpdate,
       onConnectionChanged: _handleConnectionChanged,
       onRevoked: _handleRevoked,
+      onReauthRequired: _handleReauthRequired,
       getCurrentPage: () => activeMenu,
     );
   }
@@ -343,6 +344,8 @@ class TvController extends ChangeNotifier {
       }
     } on TvRevokedException catch (e) {
       await _handleRevoked(e.message);
+    } on TvReauthRequiredException catch (e) {
+      await _handleReauthRequired(e.message);
     } catch (_) {
       final wasOnline = isOnline;
       isOnline = false;
@@ -388,6 +391,8 @@ class TvController extends ChangeNotifier {
       }
     } on TvRevokedException catch (e) {
       await _handleRevoked(e.message);
+    } on TvReauthRequiredException catch (e) {
+      await _handleReauthRequired(e.message);
     } catch (_) {
       final wasOnline = isOnline;
       isOnline = false;
@@ -459,6 +464,20 @@ class TvController extends ChangeNotifier {
         ? message
         : 'Akses dicabut. Perangkat TV ini telah dicabut oleh admin.';
     _notify();
+  }
+
+  Future<void> _handleReauthRequired(String message) async {
+    _realtime.stop();
+    await _storage.wipeRevokedState();
+    _api.setToken(null);
+    dashboard = null;
+    menuCache.clear();
+    isEnrolled = false;
+    isRevoked = false;
+    wsConnected = false;
+    enrollError = '';
+    _notify();
+    await startPairingSession();
   }
 
   // ---------------------------------------------------------------------------

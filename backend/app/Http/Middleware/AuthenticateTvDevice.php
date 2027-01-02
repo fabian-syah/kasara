@@ -34,6 +34,13 @@ class AuthenticateTvDevice
                 ], 403);
             }
 
+            if ($device->paired_by === null) {
+                return response()->json([
+                    'code' => 'tv_reauth_required',
+                    'message' => 'Aktivasi lama tidak lagi berlaku. Silakan scan ulang kode QR di layar TV.',
+                ], 403);
+            }
+
             $request->attributes->set('tv_device', $device);
             return $next($request);
         }

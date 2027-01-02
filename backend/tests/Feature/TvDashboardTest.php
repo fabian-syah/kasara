@@ -160,6 +160,7 @@ class TvDashboardTest extends TestCase
             'name' => 'TV Test',
             'token_hash' => hash('sha256', $token),
             'is_revoked' => false,
+            'paired_by' => 1,
             'paired_at' => now(),
             // Keep baseline and scaled measurements under identical steady-state
             // conditions so touchDeviceHeartbeat() does not add 1 extra UPDATE only on baseline.
@@ -914,6 +915,7 @@ class TvDashboardTest extends TestCase
                 'name' => 'TV Active',
                 'token_hash' => hash('sha256', $activeToken),
                 'is_revoked' => false,
+                'paired_by' => 1,
                 'created_at' => now(),
                 'updated_at' => now(),
             ],

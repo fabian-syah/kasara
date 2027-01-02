@@ -85,7 +85,10 @@ class TvDownloadController extends Controller
             'expires_at' => $expiresAt,
         ]);
 
-        $baseUrl = rtrim($request->getSchemeAndHttpHost(), '/');
+        $baseUrl = rtrim((string) config('kasara.tv_download_base_url', 'https://api.stokps.com'), '/');
+        if (str_ends_with($baseUrl, '/api')) {
+            $baseUrl = substr($baseUrl, 0, -4);
+        }
         $url = "{$baseUrl}/api/tv/dl/{$code}";
 
         return response()->json([
