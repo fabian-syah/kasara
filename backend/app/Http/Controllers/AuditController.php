@@ -163,6 +163,18 @@ class AuditController extends Controller
                 $endDate = $request->filled('end_date') ? $request->end_date : now()->toDateString();
             }
 
+            // Guard against unbounded all-time scans (> 93 days) on heavy non-lite requests,
+            // which hit PHP max_execution_time (30s) in production.
+            if (!$request->boolean('lite')) {
+                $rangeDays = Carbon::parse($startDate)->diffInDays(Carbon::parse($endDate));
+                if ($rangeDays > 93) {
+                    return response()->json([
+                        'code' => 'date_range_too_wide',
+                        'message' => 'Rentang tanggal maksimal untuk laporan detail adalah 3 bulan (93 hari). Pilih bulan atau rentang tanggal yang lebih pendek.',
+                    ], 422);
+                }
+            }
+
             // No more clipping logic here to prevent data loss on monthly reports.
             // Frontend will handle valid date ranges.
 
