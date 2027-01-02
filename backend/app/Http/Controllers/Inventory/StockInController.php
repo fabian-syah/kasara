@@ -672,7 +672,10 @@ class StockInController extends Controller
                         })
                         ->orWhereRaw('LOWER(description) LIKE ?', ["%{$lowKeyword}%"]);
 
-                        if ($type === 'hp' && $lowKeyword !== '') {
+                        // IMEI substring search only runs when keyword has >= 3 chars.
+                        // 1-2 char IMEI searches (e.g. "1" or "4") match ~90% of all units
+                        // and caused 512MB OOM / full-table correlated scans in production.
+                        if ($type === 'hp' && strlen($lowKeyword) >= 3) {
                             $likePattern = "%{$lowKeyword}%";
                             $sub->orWhereExists(function ($ex) use ($likePattern) {
                                 $ex->select(DB::raw(1))
