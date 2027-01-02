@@ -195,12 +195,12 @@ class TvDeviceController extends Controller
 
         $assignedBranch = null;
         if (!$isCentral && $user->branch_id) {
-            $b = Branch::select('id', 'name')->find($user->branch_id);
+            $b = DB::table('branches')->select('id', 'name')->where('id', $user->branch_id)->first();
             $assignedBranch = $b ? ['id' => $b->id, 'name' => $b->name] : null;
         }
 
         $branches = $isCentral
-            ? Branch::where('is_active', true)->orderBy('name')->get(['id', 'name'])
+            ? DB::table('branches')->where('is_active', true)->orderBy('name')->get(['id', 'name'])
             : [];
 
         return response()->json([
@@ -311,7 +311,9 @@ class TvDeviceController extends Controller
                 }
             }
 
-            $branch = $branchId !== null ? Branch::select('id', 'name')->find($branchId) : null;
+            $branch = $branchId !== null
+                ? DB::table('branches')->select('id', 'name')->where('id', $branchId)->first()
+                : null;
             $platform = TvDevice::normalizePlatform($session->platform, true);
             $plainToken = 'tv_' . Str::random(48);
             $now = now();
