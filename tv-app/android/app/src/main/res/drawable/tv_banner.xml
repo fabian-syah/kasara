@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Obsidian base canvas (320x180 Android TV banner) -->
+    <item>
+        <shape android:shape="rectangle">
+            <size android:width="320dp" android:height="180dp" />
+            <gradient
+                android:angle="315"
+                android:startColor="#0d0d0c"
+                android:centerColor="#141412"
+                android:endColor="#1c1812" />
+        </shape>
+    </item>
+
+    <!-- Subtle amber border frame -->
+    <item
+        android:top="10dp"
+        android:bottom="10dp"
+        android:left="10dp"
+        android:right="10dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="14dp" />
+            <stroke android:width="2dp" android:color="#6b532b" />
+            <solid android:color="#00000000" />
+        </shape>
+    </item>
+
+    <!-- Vector amber emblem & clean horizontal TV bars -->
+    <item>
+        <vector
+            android:width="320dp"
+            android:height="180dp"
+            android:viewportWidth="320"
+            android:viewportHeight="180">
+            <!-- Soft amber glow orb behind emblem -->
+            <path
+                android:pathData="M160,90 m-54,0 a54,54 0 1,0 108,0 a54,54 0 1,0 -108,0"
+                android:fillColor="#18d4a04a" />
+            <!-- Outer emblem hexagon/diamond badge -->
+            <path
+                android:pathData="M160,34 L208,62 L208,118 L160,146 L112,118 L112,62 Z"
+                android:fillColor="#1c1812"
+                android:strokeColor="#d4a04a"
+                android:strokeWidth="3" />
+            <!-- Stylized K mark -->
+            <path
+                android:pathData="M140,62 L152,62 L152,85 L174,62 L189,62 L163,89 L191,118 L175,118 L152,94 L152,118 L140,118 Z"
+                android:fillColor="#e0b56a" />
+            <!-- Left accent telemetry bars -->
+            <path
+                android:pathData="M34,116 L44,116 L44,138 L34,138 Z M50,100 L60,100 L60,138 L50,138 Z M66,84 L76,84 L76,138 L66,138 Z"
+                android:fillColor="#d4a04a"
+                android:fillAlpha="0.65" />
+            <!-- Right accent telemetry bars -->
+            <path
+                android:pathData="M244,96 L254,96 L254,138 L244,138 Z M260,78 L270,78 L270,138 L260,138 Z M276,62 L286,62 L286,138 L276,138 Z"
+                android:fillColor="#e0b56a"
+                android:fillAlpha="0.75" />
+            <!-- Top live dot -->
+            <path
+                android:pathData="M282,32 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0"
+                android:fillColor="#e0b56a" />
+        </vector>
+    </item>
+</layer-list>

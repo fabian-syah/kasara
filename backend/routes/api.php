@@ -891,5 +891,41 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // WhatsApp GDrive Share (Livewire style)
     Route::match(['get', 'post'], '/receipts/{id}/share-wa', [\App\Http\Controllers\WhatsAppShareController::class, 'share']);
+
+    // TV Device Management & Monitoring (super_admin only)
+    Route::middleware(['role:super_admin'])->prefix('admin/tv-devices')->group(function () {
+        Route::get('/', [\App\Http\Controllers\TvDeviceController::class, 'index']);
+        Route::patch('/{tvDevice}', [\App\Http\Controllers\TvDeviceController::class, 'update']);
+        Route::post('/{tvDevice}/revoke', [\App\Http\Controllers\TvDeviceController::class, 'revoke']);
+        Route::post('/{tvDevice}/unblock', [\App\Http\Controllers\TvDeviceController::class, 'unblock']);
+    });
+
+    // TV App Download & Short Link (all logged-in roles)
+    Route::prefix('tv/download')->group(function () {
+        Route::get('/info', [\App\Http\Controllers\TvDownloadController::class, 'info']);
+        Route::get('/', [\App\Http\Controllers\TvDownloadController::class, 'download'])->middleware('throttle:10,1');
+        Route::post('/short-link', [\App\Http\Controllers\TvDownloadController::class, 'createShortLink'])->middleware('throttle:10,1');
+    });
+
+    // TV QR Pairing Approval (super_admin, analist, audit, leader)
+    Route::prefix('tv/pairing')->group(function () {
+        Route::get('/session/{code}', [\App\Http\Controllers\TvDeviceController::class, 'getPairingSessionInfo']);
+        Route::post('/approve', [\App\Http\Controllers\TvDeviceController::class, 'approvePairingSession'])->middleware('throttle:15,1');
+    });
+});
+
+// Public TV App Short Link Download (for Android TV Downloader)
+Route::get('/tv/dl/{code}', [\App\Http\Controllers\TvDownloadController::class, 'downloadByCode'])->middleware('throttle:15,1');
+
+// TV QR Pairing (public; poll is rate-limited PER PAIRING SESSION, not per IP)
+Route::post('/tv/pairing/session', [\App\Http\Controllers\TvDeviceController::class, 'createPairingSession'])->middleware('throttle:tv-pairing-create');
+Route::post('/tv/pairing/poll', [\App\Http\Controllers\TvDeviceController::class, 'pollPairingSession'])->middleware('throttle:tv-pairing-poll');
+
+// TV Dashboard Read-Only API & Heartbeat (paired TV token OR Sanctum user token)
+Route::middleware(['tv.auth'])->prefix('tv')->group(function () {
+    Route::get('/dashboard', [\App\Http\Controllers\TvDashboardController::class, 'index']);
+    Route::get('/menu/{menu}', [\App\Http\Controllers\TvDashboardController::class, 'menu']);
+    Route::post('/heartbeat', [\App\Http\Controllers\TvDeviceController::class, 'heartbeat']);
+    Route::post('/broadcasting/auth', [\App\Http\Controllers\TvDeviceController::class, 'broadcastAuth']);
 });
 

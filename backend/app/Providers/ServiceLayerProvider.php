@@ -62,6 +62,19 @@ class ServiceLayerProvider extends ServiceProvider
             \App\Services\Report\ReportService::class
         );
 
+        $this->app->singleton(
+            \App\Services\Report\SalesCalculationService::class
+        );
+
+        $this->app->singleton(
+            \App\Services\TvDashboard\TvDashboardService::class,
+            function ($app) {
+                return new \App\Services\TvDashboard\TvDashboardService(
+                    $app->make(\App\Services\Report\SalesCalculationService::class)
+                );
+            }
+        );
+
         // Notification service
         $this->app->singleton(
             \App\Services\Notification\NotificationService::class
@@ -78,6 +91,16 @@ class ServiceLayerProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        \App\Models\StockOut::observe(\App\Observers\TvSummaryStockOutObserver::class);
+
+        if (class_exists(\App\Models\TukarTambah::class)) {
+            \App\Models\TukarTambah::observe(\App\Observers\TvSummaryExchangeObserver::class);
+        }
+        if (class_exists(\App\Models\Downgrade::class)) {
+            \App\Models\Downgrade::observe(\App\Observers\TvSummaryExchangeObserver::class);
+        }
+        if (class_exists(\App\Models\StockOutItem::class)) {
+            \App\Models\StockOutItem::observe(\App\Observers\TvSummaryStockOutItemObserver::class);
+        }
     }
 }

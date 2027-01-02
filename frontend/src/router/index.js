@@ -30,6 +30,21 @@ const routes = [
         meta: { requiresGuest: true }
     },
 
+    // TV Dashboard (Fullscreen, uses paired read-only TV device token)
+    {
+        path: '/tv',
+        name: 'TvDashboard',
+        component: () => import('../views/tv/TvDashboard.vue'),
+        meta: { title: 'TV Dashboard Kasara' }
+    },
+    // TV QR Activation (mobile-first confirmation page)
+    {
+        path: '/tv/activate',
+        name: 'TvActivate',
+        component: () => import('../views/tv/TvActivate.vue'),
+        meta: { title: 'Aktivasi Kasara TV' }
+    },
+
     // Main App Routes (Protected)
     {
         path: '/',
@@ -827,6 +842,16 @@ const routes = [
                 meta: {
                     title: 'VPS Status',
                     menu: 'system_status',
+                }
+            },
+            {
+                path: 'admin/tv-monitoring',
+                name: 'TvMonitoring',
+                component: () => import('../views/admin/TvMonitoring.vue'),
+                meta: {
+                    title: 'Monitoring TV',
+                    menu: 'tv_monitoring',
+                    permissions: ['super_admin']
                 }
             }
         ]

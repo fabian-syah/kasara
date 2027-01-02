@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties (gitignored) and point storeFile
+# to your release keystore stored OUTSIDE this repository.
+storePassword=CHANGE_ME
+keyPassword=CHANGE_ME
+keyAlias=kasara-tv
+storeFile=C:/secure/keystores/kasara-tv-release.jks
